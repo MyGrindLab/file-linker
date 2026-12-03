@@ -208,6 +208,11 @@ class FileService:
     ) -> FileInfo:
         record = await self._owned(short_id, db, user)
 
+        # The cleanup job deletes expired objects, so content written to an
+        # expired record could vanish at any moment.
+        if self._is_expired(record):
+            raise Gone(detail="Link has expired")
+
         if not file.filename:
             raise BadRequest(detail="No filename")
 
@@ -233,7 +238,19 @@ class FileService:
             "updated_at": datetime.now(UTC),
         }
 
-        await db.files.update_one({"_id": record["_id"]}, {"$set": updated_fields})
+        try:
+            await db.files.update_one(
+                {"_id": record["_id"]}, {"$set": updated_fields}
+            )
+        except Exception:
+            # The record still points at old_key; don't orphan the new object.
+            # (Same key means we overwrote in place — nothing to undo.)
+            if new_key != old_key:
+                try:
+                    await self._storage.delete(new_key)
+                except Exception:
+                    logger.warning("Failed to delete orphan %s from S3", new_key)
+            raise
 
         if new_key != old_key:
             try:
@@ -278,10 +295,13 @@ class FileService:
     ) -> None:
         record = await self._owned(short_id, db, user)
 
+        # Delete the object first and let a storage failure propagate: the record
+        # then stays active and the owner can retry. Deactivating anyway would
+        # strand the object, since cleanup only looks at expires_at.
         try:
             await self._storage.delete(record["filename"])
-        except Exception:
-            logger.warning("Failed to delete %s from S3", record["filename"])
+        except FileNotFound:
+            pass  # already gone — nothing to strand
 
         await db.files.update_one(
             {"_id": record["_id"]},
