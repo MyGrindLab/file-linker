@@ -1,13 +1,14 @@
 import logging
-import mimetypes
 import uuid as uuid_lib
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from fastapi import UploadFile
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from src.core.exceptions import (
     BadRequest,
+    FileNotFound,
     FileTooLarge,
     Forbidden,
     Gone,
@@ -42,6 +43,25 @@ class FileService:
     PDF: list[str] = ["pdf"]
     TEXT: list[str] = ["html", "txt", "log", "csv", "json", "xml"]
 
+    _SUBTYPE_OVERRIDES: dict[str, str] = {"jpg": "jpeg", "mov": "quicktime"}
+    _TEXT_CONTENT_TYPE: str = "text/plain; charset=utf-8"
+    _FALLBACK_CONTENT_TYPE: str = "application/octet-stream"
+
+    @classmethod
+    def safe_content_type(cls, extension: str) -> tuple[str, bool]:
+        """Map an extension to (content_type, as_attachment) via a fixed allowlist."""
+        ext = extension.lower().lstrip(".")
+        subtype = cls._SUBTYPE_OVERRIDES.get(ext, ext)
+        if ext in cls.IMAGES:
+            return f"image/{subtype}", False
+        if ext in cls.VIDEOS:
+            return f"video/{subtype}", False
+        if ext in cls.PDF:
+            return "application/pdf", False
+        if ext in cls.TEXT:
+            return cls._TEXT_CONTENT_TYPE, False
+        return cls._FALLBACK_CONTENT_TYPE, True
+
     def __init__(self) -> None:
         self._storage = AsyncStorageClient()
 
@@ -58,12 +78,21 @@ class FileService:
             return settings.PAID_MAX_SIZE_BYTES, None  # permanent
         return settings.REGISTERED_MAX_SIZE_BYTES, settings.REGISTERED_TTL_DAYS
 
+    @staticmethod
+    def _is_expired(record: dict[str, Any]) -> bool:
+        expires_at = record.get("expires_at")
+        if expires_at is None:
+            return False
+        if expires_at.tzinfo is None:  # Mongo returns naive UTC datetimes
+            expires_at = expires_at.replace(tzinfo=UTC)
+        return bool(expires_at <= datetime.now(UTC))
+
     async def _owned(
         self,
         short_id: str,
         db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
         user: User,
-    ) -> dict:
+    ) -> dict[str, Any]:
         record = await db.files.find_one({"short_id": short_id, "user_id": user.id})
         if record is None or record.get("is_active", True) is False:
             raise NotFound(detail="File not found")
@@ -95,9 +124,7 @@ class FileService:
         uid = uuid_lib.uuid4()
         filename = f"{uid}.{extension}"
         short_id = _uuid_to_base62(uid)
-        content_type = (
-            mimetypes.guess_type(file.filename)[0] or "application/octet-stream"
-        )
+        content_type, _ = self.safe_content_type(extension)
 
         await self._storage.upload(filename, content, content_type)
 
@@ -131,6 +158,9 @@ class FileService:
         if record and record.get("is_active", True) is False:
             raise Gone(detail="Link is no longer active")
 
+        if record and self._is_expired(record):
+            raise Gone(detail="Link has expired")
+
         if record and record.get("password_hash"):
             if password is None:
                 raise Locked(detail="Password required")
@@ -138,14 +168,20 @@ class FileService:
                 raise Forbidden(detail="Invalid password")
 
         storage_key = record["filename"] if record else short_id
-        data = await self._storage.retrieve(storage_key)
+        try:
+            data = await self._storage.retrieve(storage_key)
+        except FileNotFound:
+            raise NotFound(detail="File not found") from None
+        extension = storage_key.rsplit(".", 1)[-1] if "." in storage_key else ""
+        content_type, as_attachment = self.safe_content_type(extension)
 
         return FileData(
             filename=record.get("original_filename", storage_key)
             if record
             else storage_key,
             content=data.content,
-            content_type=data.content_type,
+            content_type=content_type,
+            as_attachment=as_attachment,
         )
 
     async def list_files(
@@ -186,9 +222,7 @@ class FileService:
         old_key = record["filename"]
         uid = old_key.rsplit(".", 1)[0]
         new_key = f"{uid}.{new_extension}"
-        content_type = (
-            mimetypes.guess_type(file.filename)[0] or "application/octet-stream"
-        )
+        content_type, _ = self.safe_content_type(new_extension)
 
         await self._storage.upload(new_key, content, content_type)
 

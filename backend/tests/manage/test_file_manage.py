@@ -8,7 +8,7 @@ import pytest
 from httpx import AsyncClient, Response
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
-from tests.conftest import AuthedClient, FakeStorageClient
+from tests.manage.conftest import AuthedClient, FakeStorageClient
 
 from src.core.settings import settings
 
