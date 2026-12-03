@@ -1,11 +1,14 @@
 """Regression tests for the pre-existing upload/retrieve paths."""
 
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from httpx import AsyncClient
+from motor.motor_asyncio import AsyncIOMotorDatabase
 
-from tests.conftest import AuthedClient
+from tests.manage.conftest import AuthedClient
 
-from src.core.exceptions import FileNotFound
 from src.core.settings import settings
 
 
@@ -96,23 +99,30 @@ async def test_retrieve_returns_bytes_content_type_and_disposition(
     )
 
 
-async def test_retrieve_unknown_short_id_pinned_behaviour(
-    client: AsyncClient,
-) -> None:
-    """Pins the ACTUAL current behaviour (not the desired one).
+async def test_retrieve_unknown_short_id_returns_404(client: AsyncClient) -> None:
+    response = await client.get("/api/file/does-not-exist/")
+    assert response.status_code == 404
 
-    `FileService.retrieve` falls back to treating the short_id itself as the
-    S3 storage key when no Mongo record matches. `AsyncStorageClient.retrieve`
-    then raises `FileNotFound`, a plain `Exception` (not a `BaseHTTPException`),
-    which is not mapped to a 404 anywhere. It is only caught by the catch-all
-    `@app.exception_handler(Exception)` in `core/handlers.py`, which builds
-    and sends a 500 response but then Starlette's `ServerErrorMiddleware`
-    re-raises the original exception afterwards. Because this in-process test
-    harness uses `httpx.ASGITransport(raise_app_exceptions=True)` (the
-    default), that re-raise surfaces here as a raised `FileNotFound` rather
-    than a `Response` object. Against a real running server (uvicorn), a
-    caller would observe this as a bare HTTP 500 (a raw traceback body in
-    DEBUG mode, or `{"error": "Unexpected error"}` otherwise) -- not a 404.
-    """
-    with pytest.raises(FileNotFound):
-        await client.get("/api/file/does-not-exist/")
+
+async def test_retrieve_expired_link_returns_410(
+    client: AsyncClient,
+    db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+    upload_file: Callable[..., Awaitable[str]],
+) -> None:
+    short_id = await upload_file(client)
+    await db.files.update_one(
+        {"short_id": short_id},
+        {"$set": {"expires_at": datetime.now(UTC) - timedelta(seconds=1)}},
+    )
+    response = await client.get(f"/api/file/{short_id}/")
+    assert response.status_code == 410
+
+
+async def test_retrieve_not_yet_expired_link_still_serves(
+    client: AsyncClient,
+    upload_file: Callable[..., Awaitable[str]],
+) -> None:
+    # Anonymous uploads always get an expires_at in the future.
+    short_id = await upload_file(client)
+    response = await client.get(f"/api/file/{short_id}/")
+    assert response.status_code == 200

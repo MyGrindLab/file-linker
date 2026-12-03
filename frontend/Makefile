@@ -7,7 +7,7 @@ DOCKERFILE_F := -f build/Dockerfile
 BASE_TAG := file-linker-frontend:local
 
 base_build:
-	docker build -t {BASE_TAG} ${DOCKERFILE_F} .
+	docker build -t ${BASE_TAG} ${DOCKERFILE_F} .
 
 start:
 	docker compose -p linker-frontend ${COMPOSE_F} up

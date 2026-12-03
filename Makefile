@@ -1,11 +1,9 @@
 # Root Makefile — PARTIALLY WIRED.
 #
-# Wired today: the frontend targets (up-frontend, sh-frontend, test-frontend,
-# lint-frontend, e2e). Everything still showing $(TODO) is not implemented and
-# fails loudly rather than pretending to work — including test-backend and
-# lint-backend, which means the aggregate `check` / `test` / `lint` targets
-# fail until the backend half lands. The frontend gate is:
-#     make test-frontend && make lint-frontend
+# Wired today: up-frontend, sh-frontend, e2e, and the full `make check` gate
+# (test-frontend, lint-frontend, test-backend, lint-backend). Everything still
+# showing $(TODO) is not implemented and fails loudly rather than pretending to
+# work.
 #
 # This file declares the *interface* the whole project is driven through. The
 # target names are the agreed structure; a body is filled in once the component
@@ -21,8 +19,17 @@
 #
 # To fill in: define the variables below, then replace each $(TODO) with the
 # real command.
+#
+# Backend checks (KAN-41) build a one-off image and run in a throwaway
+# container; frontend checks (KAN-2) run in the one-shot compose test service.
 
 TODO = @echo "Makefile: target '$@' is not filled in yet — see the header." && exit 1
+
+## --- check images (rebuilt per run; the Docker layer cache keeps it fast) ----
+BACKEND_TEST_IMAGE   := file-linker-backend:test
+FRONTEND_CHECK_IMAGE := file-linker-frontend:check
+BACKEND_TEST_BUILD   := docker build -f backend/build/Dockerfile --target test -t $(BACKEND_TEST_IMAGE) backend
+FRONTEND_CHECK_BUILD := docker build -f frontend/build/Dockerfile -t $(FRONTEND_CHECK_IMAGE) frontend
 
 ## --- to define once infrastructure/ is scaffolded -------------------------------
 # COMPOSE       := <compose invocation against the file(s) in infrastructure/>
@@ -106,8 +113,9 @@ test: test-frontend test-backend ## Run every test suite
 test-frontend: ## Run frontend tests in its container
 	$(RUN_FRONTEND) $(FRONTEND_TEST)
 
-test-backend: ## Run backend tests in its container
-	$(TODO)
+test-backend: ## Run backend tests (pytest) in its container
+	$(BACKEND_TEST_BUILD)
+	docker run --rm $(BACKEND_TEST_IMAGE) .venv/bin/pytest
 
 # Starts the frontend only. It joins the external `linker` network, and infra
 # and the backend are brought up through their own component Makefiles
@@ -120,11 +128,14 @@ e2e: up-frontend ## Bring the stack up for browser E2E (driven via the Playwrigh
 
 lint: lint-frontend lint-backend ## Lint every component
 
-lint-frontend:
+lint-frontend: ## Lint the frontend (ESLint) and check the production build, in containers
 	$(RUN_FRONTEND) $(FRONTEND_LINT)
+	$(FRONTEND_CHECK_BUILD)
+	docker run --rm $(FRONTEND_CHECK_IMAGE) npm run build
 
-lint-backend:
-	$(TODO)
+lint-backend: ## Lint + typecheck the backend (ruff, mypy) in its container
+	$(BACKEND_TEST_BUILD)
+	docker run --rm $(BACKEND_TEST_IMAGE) sh -c ".venv/bin/ruff check . && .venv/bin/mypy ."
 
 fmt: ## Format all code in place
 	$(TODO)

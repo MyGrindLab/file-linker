@@ -19,13 +19,11 @@ Driven from the **root** `Makefile` — never run `npm` on the host.
 make up-frontend     # build + start the dev server on http://localhost:13000
 make sh-frontend     # shell into the container (falls back to a one-shot container)
 make test-frontend   # vitest run, in the container
-make lint-frontend   # eslint ., in the container
+make lint-frontend   # eslint . + production build, in containers
 make e2e             # bring the frontend up for Playwright-MCP-driven E2E
 ```
 
-`make check` (lint + test for the whole repo) is **not usable yet** — the backend
-targets are still `$(TODO)` and fail loudly. The frontend gate is
-`make test-frontend && make lint-frontend`.
+`make check` (lint + test for the whole repo, backend included) is the pre-PR gate.
 
 Inside the container the underlying scripts are `npm start` (Vite dev server,
 port 3000 → published as 13000), `npm run build`, `npm run test`, `npm run lint`.
