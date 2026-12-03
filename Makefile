@@ -1,9 +1,14 @@
-# Root Makefile — TEMPLATE, not yet functional.
+# Root Makefile — PARTIALLY WIRED.
+#
+# Wired today: up-frontend, sh-frontend, e2e, and the full `make check` gate
+# (test-frontend, lint-frontend, test-backend, lint-backend). Everything still
+# showing $(TODO) is not implemented and fails loudly rather than pretending to
+# work.
 #
 # This file declares the *interface* the whole project is driven through. The
-# target names are the agreed structure; the bodies are placeholders to be
-# filled in once the components and infrastructure/ exist. Until then every target fails
-# with a pointer rather than pretending to work.
+# target names are the agreed structure; a body is filled in once the component
+# and its infrastructure exist. Every body still unfilled fails with a pointer
+# rather than pretending to work.
 #
 # Contract for whoever fills it in — `devops` owns this file:
 #   - Every target executes inside a container. No host toolchain, ever.
@@ -15,10 +20,8 @@
 # To fill in: define the variables below, then replace each $(TODO) with the
 # real command.
 #
-# Filled in so far (KAN-41): lint-frontend, lint-backend, test-frontend,
-# test-backend — so `make check` (= lint + test) is real. Each builds a one-off
-# image and runs the check in a throwaway container (no compose, no TTY).
-# Every other target is still $(TODO). Full CI gate: KAN-46.
+# Backend checks (KAN-41) build a one-off image and run in a throwaway
+# container; frontend checks (KAN-2) run in the one-shot compose test service.
 
 TODO = @echo "Makefile: target '$@' is not filled in yet — see the header." && exit 1
 
@@ -31,17 +34,31 @@ FRONTEND_CHECK_BUILD := docker build -f frontend/build/Dockerfile -t $(FRONTEND_
 ## --- to define once infrastructure/ is scaffolded -------------------------------
 # COMPOSE       := <compose invocation against the file(s) in infrastructure/>
 # RUN           := <one-shot wrapper, e.g. $(COMPOSE) run --rm>
-# FRONTEND_TEST := <frontend test command, run in its container>
-# FRONTEND_LINT := <frontend lint command>
-# FRONTEND_FMT  := <frontend format command>
 # BACKEND_TEST  := <backend test command, run in its container>
 # BACKEND_LINT  := <backend lint command>
 # BACKEND_FMT   := <backend format command>
 
+## --- frontend (wired) ----------------------------------------------------
+# Each component owns its compose files under <component>/build/. Until a
+# root-level infrastructure/ compose exists, the root Makefile drives those
+# per-component files directly — the interface (these target names) is what
+# other agents and CI depend on, not the compose layout behind it.
+NETWORK              := linker
+FRONTEND_PROJECT     := linker-frontend
+COMPOSE_FRONTEND     := docker compose -p $(FRONTEND_PROJECT) -f frontend/build/docker-compose.yml
+COMPOSE_FRONTEND_TST := docker compose -p $(FRONTEND_PROJECT)-test -f frontend/build/docker-compose.test.yml
+# One-shot runner: --rm so nothing is left behind, --build so a changed
+# package-lock.json is picked up without a separate `make build`.
+RUN_FRONTEND         := $(COMPOSE_FRONTEND_TST) run --rm --build frontend-test
+FRONTEND_TEST        := npm run test
+FRONTEND_LINT        := npm run lint
+# FRONTEND_FMT  := <no formatter wired yet — prettier not in package.json>
+FRONTEND_URL         := http://localhost:13000
+
 .DEFAULT_GOAL := help
 .PHONY: help up up-frontend up-backend down restart ps logs build rebuild \
         sh-frontend sh-backend test test-frontend test-backend e2e \
-        lint lint-frontend lint-backend fmt check migrate clean
+        lint lint-frontend lint-backend fmt check migrate clean network
 
 help: ## Show available targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) \
@@ -52,8 +69,9 @@ help: ## Show available targets
 up: ## Start the full stack (detached)
 	$(TODO)
 
-up-frontend: ## Start only the frontend and what it depends on
-	$(TODO)
+up-frontend: network ## Start only the frontend and what it depends on
+	$(COMPOSE_FRONTEND) up -d --build
+	@echo "frontend: $(FRONTEND_URL)"
 
 up-backend: ## Start only the backend and what it depends on
 	$(TODO)
@@ -78,7 +96,12 @@ rebuild: ## Rebuild all images from scratch
 	$(TODO)
 
 sh-frontend: ## Shell into the frontend container
-	$(TODO)
+	@if [ -n "$$($(COMPOSE_FRONTEND) ps -q file-linker-frontend 2>/dev/null)" ]; then \
+	  $(COMPOSE_FRONTEND) exec file-linker-frontend sh; \
+	else \
+	  echo "frontend is not running — opening a one-shot container instead"; \
+	  $(RUN_FRONTEND) sh; \
+	fi
 
 sh-backend: ## Shell into the backend container
 	$(TODO)
@@ -87,19 +110,26 @@ sh-backend: ## Shell into the backend container
 
 test: test-frontend test-backend ## Run every test suite
 
-test-frontend: ## Run frontend tests (none yet, KAN-47; no-op)
-	@echo "no frontend tests yet (KAN-47)"
+test-frontend: ## Run frontend tests in its container
+	$(RUN_FRONTEND) $(FRONTEND_TEST)
 
 test-backend: ## Run backend tests (pytest) in its container
 	$(BACKEND_TEST_BUILD)
 	docker run --rm $(BACKEND_TEST_IMAGE) .venv/bin/pytest
 
-e2e: ## Bring the stack up for browser E2E (driven via the Playwright MCP)
-	$(TODO)
+# Starts the frontend only. It joins the external `linker` network, and infra
+# and the backend are brought up through their own component Makefiles
+# (infrastructure/Makefile, backend/Makefile) onto that same network — so the
+# browser hits a real stack without this target owning the whole stack.
+# Then point the Playwright MCP at $(FRONTEND_URL).
+e2e: up-frontend ## Bring the stack up for browser E2E (driven via the Playwright MCP)
+	@echo "E2E target: $(FRONTEND_URL) — drive it with the Playwright MCP"
+	@echo "backend/infra not included: run 'make -C infrastructure ...' and 'make -C backend ...' if the flow needs them"
 
 lint: lint-frontend lint-backend ## Lint every component
 
-lint-frontend: ## Interim frontend check: production build (real lint: KAN-46)
+lint-frontend: ## Lint the frontend (ESLint) and check the production build, in containers
+	$(RUN_FRONTEND) $(FRONTEND_LINT)
 	$(FRONTEND_CHECK_BUILD)
 	docker run --rm $(FRONTEND_CHECK_IMAGE) npm run build
 
@@ -119,3 +149,10 @@ migrate: ## Apply database migrations
 
 clean: ## Stop everything and delete volumes (destroys local data)
 	$(TODO)
+
+## --- internal ----------------------------------------------------------
+
+# The components share one external docker network so each can be started on
+# its own and still reach the others. Creating it is idempotent.
+network:
+	@docker network inspect $(NETWORK) >/dev/null 2>&1 || docker network create $(NETWORK)

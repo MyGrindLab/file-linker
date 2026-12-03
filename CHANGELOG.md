@@ -12,6 +12,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - Merging to `master` now builds an immutable image and deploys it automatically
 - API to list your uploaded files and replace their contents, change or remove their password, or delete them, keeping the same share link ([#2](https://github.com/MyGrindLab/file-linker/pull/2), KAN-1)
 <!-- - New capability, one line, with the PR and Jira key: `Health endpoint at /healthz ([#12](...), PROJ-123)` -->
+- File management section at `/files` for viewing, replacing, password-protecting and deleting your uploaded files ([#3](https://github.com/MyGrindLab/file-linker/pull/3), KAN-2)
 
 ### Changed
 
