@@ -7,6 +7,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 ## [Unreleased]
 
 ### Added
+- CI runs backend (ruff, pytest via uv) and frontend (Vitest, build) checks on every push to a pull request, Dependabot's included; first frontend tests
 - Kubernetes deployment on a 2-node cluster, reconciled from Git by Argo CD
 - Merging to `master` now builds an immutable image and deploys it automatically
 <!-- - New capability, one line, with the PR and Jira key: `Health endpoint at /healthz ([#12](...), PROJ-123)` -->
