@@ -10,10 +10,12 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - CI runs backend (ruff, pytest via uv) and frontend (Vitest, build) checks on every push to a pull request, Dependabot's included; first frontend tests
 - Kubernetes deployment on a 2-node cluster, reconciled from Git by Argo CD
 - Merging to `master` now builds an immutable image and deploys it automatically
+- API to list your uploaded files and replace their contents, change or remove their password, or delete them, keeping the same share link ([#2](https://github.com/MyGrindLab/file-linker/pull/2), KAN-1)
 <!-- - New capability, one line, with the PR and Jira key: `Health endpoint at /healthz ([#12](...), PROJ-123)` -->
 
 ### Changed
 
 ### Fixed
+- Unknown share links now return "not found" instead of a server error, and expired links stop serving files right away instead of waiting for cleanup ([#2](https://github.com/MyGrindLab/file-linker/pull/2), KAN-1)
 - Uploaded HTML and XML files can no longer run scripts on the app's site; shared files are served as plain text with browser protections ([#6](https://github.com/MyGrindLab/file-linker/pull/6), KAN-41)
 <!-- - The bug as the user experienced it, not the patch: `Login no longer crashes on an empty email ([#13](...), PROJ-124)` -->

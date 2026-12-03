@@ -1,5 +1,11 @@
+import os
 from collections.abc import AsyncIterator
 from typing import Any
+
+# The image sets PROMETHEUS_MULTIPROC_DIR but only its CMD creates the dir, so
+# `make test-backend` (which bypasses CMD) needs it made before the app runs.
+if _prom_dir := os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
+    os.makedirs(_prom_dir, exist_ok=True)
 
 import httpx
 import pytest

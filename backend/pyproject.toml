@@ -33,6 +33,7 @@ dev = [
     "pytest>=8.4.0",
     "pytest-asyncio>=1.2.0",
     "pytest-cov>=7.0.0",
+    "mongomock-motor>=0.0.35",
 ]
 
 [tool.pytest.ini_options]
@@ -91,4 +92,5 @@ exclude = [
 select = ["E", "F", "UP", "I"]
 
 [tool.ruff.lint.isort]
+known-first-party = ["main", "tests"]
 known-local-folder = ["src"]
