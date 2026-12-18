@@ -12,6 +12,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const needsVerification = error.startsWith('Email not verified');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -75,7 +76,14 @@ export default function LoginPage() {
               required
             />
           </Field>
-          {error && <ErrorMsg>{error}</ErrorMsg>}
+          {error && (
+            <ErrorMsg>
+              {error}
+              {needsVerification && (
+                <> <Link to="/register" state={{ verifyEmail: email }}>Enter or resend the code</Link></>
+              )}
+            </ErrorMsg>
+          )}
           <SubmitBtn type="submit" disabled={loading}>
             {loading ? 'Signing in…' : 'Sign in'}
           </SubmitBtn>

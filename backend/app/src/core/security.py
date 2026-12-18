@@ -1,18 +1,16 @@
-import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from bson import ObjectId
-from fastapi import Depends, Request, status
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from motor.motor_asyncio import AsyncIOMotorDatabase
-from redis.asyncio import Redis
 
-from src.core.exceptions import BadRequest, Unauthorized
+from src.core.exceptions import Unauthorized
+from src.core.rate_limit import client_ip, enforce_rate_limit
 from src.core.settings import settings
 from src.domain.schemas.user import User
-from src.infrastructure.cache.redis import redis_wrapper
 from src.infrastructure.database.mongo import get_db
 
 _bearer = HTTPBearer(auto_error=False)
@@ -27,53 +25,31 @@ def create_access_token(user_id: str, is_paid: bool = False) -> str:
     )
 
 
-async def _get_client_identifier(request: Request) -> str:
-    forwarded: str | None = request.headers.get("X-Forwarded-For")
+def rate_limit(limit: int, interval: int) -> Callable:
+    """Dependency limiting an endpoint per client IP, whoever is signed in."""
 
-    if forwarded:
-        ip = forwarded.split(",")[0]
-    else:
-        ip = request.client.host if request.client else "localhost"
+    async def _rate_limit(request: Request) -> None:
+        await enforce_rate_limit(request, f"ip:{client_ip(request)}", limit, interval)
 
-    return f"{ip}:{request.scope['path']}"
-
-
-async def _set_rate_limit(request: Request, limit: int = 1, interval: int = 60) -> None:
-    if settings.DEBUG:
-        return None
-
-    redis: Redis = redis_wrapper.redis
-
-    identifier: str = await _get_client_identifier(request)
-
-    now: int = int(time.time())
-
-    await redis.zremrangebyscore(identifier, 0, now - interval)
-
-    current_count = await redis.zcard(identifier)
-
-    if current_count >= limit:
-        raise BadRequest(
-            detail=(
-                "Exceeded the allowed number of requests "
-                f"({limit}) within {interval} seconds"
-            ),
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-        )
-
-    await redis.zadd(identifier, {str(now): str(now)})
-
-    await redis.expire(identifier, interval)
+    return _rate_limit
 
 
 def get_optional_user(limit: int, interval: int) -> Callable:
+    """Resolve the bearer token, if any.
+
+    `limit`/`interval` apply per IP to callers without a valid token. Signed-in
+    callers get the roomier per-user USER_RATE_LIMIT instead.
+    """
+
     async def _get_optional_user(
         request: Request,
         credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
         db: AsyncIOMotorDatabase = Depends(get_db),  # type: ignore[type-arg]
     ) -> User | None:
         if credentials is None:
-            await _set_rate_limit(request, limit, interval)
+            await enforce_rate_limit(
+                request, f"ip:{client_ip(request)}", limit, interval
+            )
 
             return None
         try:
@@ -85,6 +61,13 @@ def get_optional_user(limit: int, interval: int) -> Callable:
             user_id: str = payload["sub"]
         except (JWTError, KeyError):
             raise Unauthorized()
+
+        await enforce_rate_limit(
+            request,
+            f"user:{user_id}",
+            settings.USER_RATE_LIMIT,
+            settings.USER_RATE_INTERVAL_SECONDS,
+        )
 
         doc = await db.users.find_one({"_id": ObjectId(user_id)})
         if doc is None:

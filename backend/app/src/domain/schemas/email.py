@@ -1,6 +1,15 @@
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel, EmailStr
+
+
+def normalize_email(email: str) -> str:
+    return email.strip().lower()
+
+
+# Use for every email that comes from outside: one spelling per account.
+Email = Annotated[EmailStr, AfterValidator(normalize_email)]
 
 
 class EmailMessage(BaseModel):
@@ -10,8 +19,12 @@ class EmailMessage(BaseModel):
     to: list[str]
 
 
+class EmailRequest(BaseModel):
+    email: Email
+
+
 class EmailCheck(BaseModel):
-    email: str
+    email: Email
     code: int
 
 

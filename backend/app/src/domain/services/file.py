@@ -16,6 +16,7 @@ from src.core.exceptions import (
     NotFound,
     Unauthorized,
 )
+from src.core.rate_limit import Attempts
 from src.core.settings import settings
 from src.domain.schemas.file import FileData, FileInfo, FileList
 from src.domain.schemas.link import Link
@@ -150,6 +151,7 @@ class FileService:
         short_id: str,
         db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
         password: str | None = None,
+        client_ip: str | None = None,
     ) -> FileData:
         record = await db.files.find_one(
             {"short_id": short_id}
@@ -164,8 +166,11 @@ class FileService:
         if record and record.get("password_hash"):
             if password is None:
                 raise Locked(detail="Password required")
+            attempts = Attempts("file", str(record["_id"]), client_ip)
+            await attempts.spend()
             if not verify_password(password, record["password_hash"]):
                 raise Forbidden(detail="Invalid password")
+            await attempts.succeed()
 
         storage_key = record["filename"] if record else short_id
         try:

@@ -18,6 +18,7 @@ from src.core.handlers import add_exception_handlers
 from src.core.logging import LOG_CONFIG
 from src.core.settings import settings
 from src.infrastructure.cache.redis import RedisWrapper
+from src.infrastructure.database.indexes import ensure_indexes
 from src.infrastructure.database.mongo import MongoDBInstance, get_db
 from src.infrastructure.metrics.http import prometheus_http_middleware
 from src.infrastructure.scheduler.cleanup import create_scheduler
@@ -32,8 +33,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     mongo.init_db()
 
     db = get_db()
-    await db.files.create_index("short_id", unique=True, sparse=True)
-    await db.files.create_index([("user_id", 1), ("uploaded_at", -1)])
+    await ensure_indexes(db)
 
     redis = RedisWrapper()
 

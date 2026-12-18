@@ -1,11 +1,12 @@
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import Depends, File, Form, Header, Query, UploadFile
+from fastapi import Depends, File, Form, Header, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRouter
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
+from src.core.rate_limit import client_ip
 from src.core.security import get_current_user, get_optional_user
 from src.domain.schemas.file import FileInfo, FileList, FilePasswordSet
 from src.domain.schemas.link import Link
@@ -86,12 +87,15 @@ async def delete_file(
 
 @file_router.get("/{short_id}/", name="Get file")
 async def view_file(
+    request: Request,
     short_id: str,
     x_file_password: Annotated[str | None, Header()] = None,
     db: AsyncIOMotorDatabase = Depends(get_db),  # type: ignore[type-arg]
 ) -> StreamingResponse:
     service = FileService()
-    data = await service.retrieve(short_id, db, x_file_password)
+    data = await service.retrieve(
+        short_id, db, x_file_password, client_ip(request)
+    )
 
     response = StreamingResponse(iter([data.content]), media_type=data.content_type)
     encoded_filename = quote(data.filename, safe="")

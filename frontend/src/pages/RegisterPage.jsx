@@ -1,21 +1,26 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import Seo from '../components/Seo';
 import { useAuth } from '../context/AuthContext';
-import { registerUser, verifyEmail, googleOAuthUrl, githubOAuthUrl } from '../services/api';
+import { registerUser, resendCode, verifyEmail, googleOAuthUrl, githubOAuthUrl } from '../services/api';
 
 export default function RegisterPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
 
-  const [step, setStep] = useState('register'); // 'register' | 'verify'
-  const [email, setEmail] = useState('');
+  // Set when LoginPage sends an unverified user back here to finish.
+  const pendingEmail = useLocation().state?.verifyEmail || '';
+
+  const [step, setStep] = useState(pendingEmail ? 'verify' : 'register'); // 'register' | 'verify'
+  const [email, setEmail] = useState(pendingEmail);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [resending, setResending] = useState(false);
 
   const handleRegister = async (e) => {
     e.preventDefault();
@@ -51,6 +56,23 @@ export default function RegisterPage() {
       setError(err.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResend = async () => {
+    setError('');
+    setNotice('');
+    setResending(true);
+    try {
+      const res = await resendCode(email);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || data.detail || 'Could not send a new code');
+      setCode('');
+      setNotice('We sent a new code. The old one no longer works.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setResending(false);
     }
   };
 
@@ -124,7 +146,7 @@ export default function RegisterPage() {
           <>
             <Title>Check your email</Title>
             <Hint>
-              We sent a 5-digit code to <strong>{email}</strong>. Enter it below to confirm your account.
+              Enter the 5-digit code we sent to <strong>{email}</strong> to confirm your account.
             </Hint>
             <form onSubmit={handleVerify}>
               <Field>
@@ -146,7 +168,12 @@ export default function RegisterPage() {
                 {loading ? 'Verifying…' : 'Confirm email'}
               </SubmitBtn>
             </form>
-            <BackLink onClick={() => { setStep('register'); setError(''); setCode(''); }}>
+            {notice && <Notice role="status">{notice}</Notice>}
+            <BackLink type="button" onClick={handleResend} disabled={resending}>
+              {resending ? 'Sending…' : 'Send a new code'}
+            </BackLink>
+            <br />
+            <BackLink type="button" onClick={() => { setStep('register'); setError(''); setNotice(''); setCode(''); }}>
               ← Back
             </BackLink>
           </>
@@ -222,6 +249,12 @@ const ErrorMsg = styled.p`
   color: #d32f2f;
   font-size: 13px;
   margin: 0 0 12px;
+`;
+
+const Notice = styled.p`
+  color: #2e7d32;
+  font-size: 13px;
+  margin: 12px 0 0;
 `;
 
 const SubmitBtn = styled.button`

@@ -126,6 +126,12 @@ export default function FileViewer({ filename }) {
       return null;
     }
 
+    if (res.status === 429) {
+      setLocked(true);
+      setError('Too many attempts. Please try again later.');
+      return null;
+    }
+
     if (!res.ok) {
       setError('File not found');
       return null;

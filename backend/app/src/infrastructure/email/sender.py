@@ -1,5 +1,5 @@
 import logging
-import random
+import secrets
 from uuid import uuid4
 
 from fastapi import BackgroundTasks
@@ -73,12 +73,12 @@ async def _send_email(data: EmailMessage) -> None:
 
 
 async def send_code_to_email(email: str, bg: BackgroundTasks) -> None:
-    code: int = random.randint(10000, 99999)
+    code: int = 10000 + secrets.randbelow(90000)
 
     redis = RedisClient()
 
     check_key: str = RedisKey.check.format(name=email)
-    await redis.set_value(check_key, code, expire=60)
+    await redis.set_value(check_key, code, expire=settings.EMAIL_VERIFY_TTL_SECONDS)
 
     message = EmailMessage(
         title=email_data.EmailConfirmationContent.title,

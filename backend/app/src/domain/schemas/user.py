@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, field_validator
 
+from src.domain.schemas.email import Email
+
 
 class User(BaseModel):
     id: str
@@ -18,7 +20,7 @@ class UserProfile(BaseModel):
 
 
 class UserCreate(BaseModel):
-    email: str
+    email: Email
     password: str
 
     @field_validator("password")
@@ -37,7 +39,7 @@ class UserCreate(BaseModel):
 
 
 class UserLogin(BaseModel):
-    email: str
+    email: Email
     password: str
 
 

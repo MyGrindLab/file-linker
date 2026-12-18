@@ -70,7 +70,7 @@ Copy `build/.env.example` to `build/.env`:
 | `REDIS_PORT` | Redis port (default: `6379`) |
 | `REDIS_USERNAME` | Redis username (optional) |
 | `REDIS_PASSWORD` | Redis password (optional) |
-| `JWT_SECRET` | Secret for signing JWTs |
+| `JWT_SECRET` | Secret for signing JWTs, 16+ characters |
 | `STRIPE_SECRET_KEY` | Stripe secret API key |
 | `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret |
 | `STRIPE_SUCCESS_URL` | Redirect URL after successful payment |
@@ -79,8 +79,22 @@ Copy `build/.env.example` to `build/.env`:
 | `GOOGLE_CLIENT_SECRET` | Google OAuth app client secret |
 | `GITHUB_CLIENT_ID` | GitHub OAuth app client ID |
 | `GITHUB_CLIENT_SECRET` | GitHub OAuth app client secret |
+| `FORWARDED_ALLOW_IPS` | Proxies whose `X-Forwarded-For` is trusted (default in the Dockerfile: private networks). Rate limits key on the resulting IP |
+| `USER_RATE_LIMIT`, `USER_RATE_INTERVAL_SECONDS` | Requests per signed-in user and endpoint (60 per 60 s) |
+| `ATTEMPT_LIMIT`, `ATTEMPT_LIMIT_ALL_IPS`, `ATTEMPT_WINDOW_SECONDS` | Wrong passwords/codes before a lockout (5 per IP, 50 overall, 900 s) |
+
+With `DEBUG` off the app refuses to start unless `JWT_SECRET`, `STORAGE_USER`,
+`STORAGE_PASS` and `STRIPE_WEBHOOK_SECRET` are set. `DEBUG` also turns off rate limits.
 
 OAuth redirect URIs are auto-constructed as `{DOMAIN}/api/auth/{provider}/callback/`.
+
+**OAuth sign-in:** the redirect sets a random `state` cookie that the callback checks. The
+callback puts the JWT in a 60-second HttpOnly cookie and redirects to `/auth/callback`; the
+frontend trades it in at `POST /auth/oauth/exchange/`. The JWT is never in a URL. Accounts are
+linked by email only when the provider says the email is verified.
+
+**Emails** use the `Email` type from `schemas/email.py` (validated, trimmed, lower-cased), and
+`users.email` has a unique index (`infrastructure/database/indexes.py`).
 
 ## Key Files
 
@@ -91,6 +105,7 @@ OAuth redirect URIs are auto-constructed as `{DOMAIN}/api/auth/{provider}/callba
 | `app/src/api/auth.py` | Register, login, Google/GitHub OAuth |
 | `app/src/api/payment.py` | Stripe checkout (`POST /payment/checkout/`) and webhook |
 | `app/src/core/security.py` | JWT encode/decode, `get_optional_user` / `get_current_user` deps |
+| `app/src/core/rate_limit.py` | Request rate limits and wrong-password/code lockouts (Redis) |
 | `app/src/domain/services/file.py` | Tier-aware upload (size check, TTL), retrieval |
 | `app/src/domain/services/auth.py` | Register, login, OAuth find-or-create user |
 | `app/src/domain/services/payment.py` | Stripe session creation, webhook handler |
@@ -126,11 +141,14 @@ OAuth redirect URIs are auto-constructed as `{DOMAIN}/api/auth/{provider}/callba
 | DELETE | `/file/{short_id}/` | Required | Soft-delete a file (deactivate + remove from storage) |
 | GET | `/file/{short_id}/` | None | Download file |
 | POST | `/auth/register/` | None | Email/password registration |
+| POST | `/auth/verify-email/` | None | Confirm the emailed code → JWT |
+| POST | `/auth/resend-code/` | None | Email a new code |
 | POST | `/auth/login/` | None | Email/password login → JWT |
+| POST | `/auth/oauth/exchange/` | Cookie | Finish OAuth sign-in → JWT |
 | GET | `/auth/google/` | None | Redirect to Google OAuth |
-| GET | `/auth/google/callback/` | None | Google OAuth callback → JWT |
+| GET | `/auth/google/callback/` | None | Google OAuth callback |
 | GET | `/auth/github/` | None | Redirect to GitHub OAuth |
-| GET | `/auth/github/callback/` | None | GitHub OAuth callback → JWT |
+| GET | `/auth/github/callback/` | None | GitHub OAuth callback |
 | POST | `/payment/checkout/` | Required | Create Stripe checkout session |
 | POST | `/payment/webhook/` | Stripe sig | Stripe webhook (marks user paid) |
 | GET | `/health/` | None | Health check |
