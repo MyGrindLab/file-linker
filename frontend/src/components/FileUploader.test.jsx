@@ -1,0 +1,66 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import FileUploader from './FileUploader';
+import { uploadFile } from '../services/api';
+
+const auth = vi.hoisted(() => ({ user: null }));
+
+vi.mock('../context/AuthContext', () => ({ useAuth: () => auth }));
+vi.mock('../services/api', () => ({ uploadFile: vi.fn() }));
+
+const MB = 1024 * 1024;
+
+function fileOfSize(bytes) {
+  const file = new File(['x'], 'clip.mp4', { type: 'video/mp4' });
+  Object.defineProperty(file, 'size', { value: bytes });
+  return file;
+}
+
+function selectAndUpload(file) {
+  const { container } = render(<MemoryRouter><FileUploader /></MemoryRouter>);
+  fireEvent.change(container.querySelector('#fileInput'), { target: { files: [file] } });
+  fireEvent.click(screen.getAllByRole('button', { name: 'Upload' })[0]);
+}
+
+beforeEach(() => {
+  uploadFile.mockReset();
+  uploadFile.mockImplementation(async () => new Response(JSON.stringify({ value: 'http://x/view/abc' })));
+});
+
+describe('FileUploader size limits', () => {
+  it.each([
+    ['anonymous', null, 10],
+    ['free', { is_paid: false }, 10],
+    ['paid', { is_paid: true }, 100],
+  ])('rejects a file over the %s limit without uploading', async (_tier, user, limit) => {
+    auth.user = user;
+
+    selectAndUpload(fileOfSize(limit * MB + 1));
+
+    expect(await screen.findByText(`File exceeds the ${limit} MB limit for your plan.`)).toBeInTheDocument();
+    expect(uploadFile).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['anonymous', null, 10],
+    ['free', { is_paid: false }, 10],
+    ['paid', { is_paid: true }, 100],
+  ])('uploads a file exactly at the %s limit and shows the link', async (_tier, user, limit) => {
+    auth.user = user;
+
+    selectAndUpload(fileOfSize(limit * MB));
+
+    expect(await screen.findByRole('link', { name: 'http://x/view/abc' })).toBeInTheDocument();
+    expect(uploadFile).toHaveBeenCalledOnce();
+  });
+
+  it('shows the server error when the upload is refused', async () => {
+    auth.user = { is_paid: false };
+    uploadFile.mockResolvedValue(new Response(JSON.stringify({ error: 'Invalid Format' }), { status: 400 }));
+
+    selectAndUpload(fileOfSize(1));
+
+    expect(await screen.findByText('Invalid Format')).toBeInTheDocument();
+  });
+});

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import App from './App';
 import { emitToast, subscribeToToasts } from './utils/toast';
 
@@ -23,6 +23,13 @@ describe('App', () => {
       ({ container } = render(<App />));
     });
     expect(container.innerHTML).not.toBe('');
+  });
+
+  it('loads the other pages on demand', async () => {
+    window.history.pushState({}, '', '/login');
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    window.history.pushState({}, '', '/');
   });
 });
 

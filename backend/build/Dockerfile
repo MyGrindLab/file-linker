@@ -22,7 +22,8 @@ ENV FORWARDED_ALLOW_IPS=127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
 # Test / lint (used by `make lint-backend` and `make test-backend`)
 FROM base AS test
 
-RUN uv sync --frozen --no-cache
+# --locked (not --frozen) fails the gate when uv.lock is out of sync.
+RUN uv sync --locked --no-cache
 COPY tests /app/tests
 
 # Development

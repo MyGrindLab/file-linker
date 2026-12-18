@@ -1,27 +1,17 @@
-# Root Makefile — PARTIALLY WIRED.
+# Root Makefile — the one entry point for running, checking and shipping the repo.
 #
-# Wired today: up-frontend, sh-frontend, e2e, and the full `make check` gate
-# (test-frontend, lint-frontend, test-backend, lint-backend). Everything still
-# showing $(TODO) is not implemented and fails loudly rather than pretending to
-# work.
-#
-# This file declares the *interface* the whole project is driven through. The
-# target names are the agreed structure; a body is filled in once the component
-# and its infrastructure exist. Every body still unfilled fails with a pointer
-# rather than pretending to work.
-#
-# Contract for whoever fills it in — `devops` owns this file:
+# Contract (`devops` owns this file):
 #   - Every target executes inside a container. No host toolchain, ever.
 #   - Keep the target names below: the agents, the skills, and CI depend on them.
-#   - `make check` must be exactly the gate CI runs.
+#   - `make check` is exactly the gate CI runs (.github/workflows/ci.yml), and the
+#     deploy workflows don't build an image until it passes.
 #   - Each component stays independently runnable (`up-frontend`, `up-backend`).
-#   - Add targets for new components the same way; don't work around this file.
+#   - Each component owns its compose files; this file drives them, and they meet
+#     on the external `linker` network.
 #
-# To fill in: define the variables below, then replace each $(TODO) with the
-# real command.
-#
-# Backend checks (KAN-41) build a one-off image and run in a throwaway
-# container; frontend checks (KAN-2) run in the one-shot compose test service.
+# Still stubs, failing loudly rather than pretending to work: `migrate` (there is
+# no migration tool yet) and `clean` (it would delete local data, so wiring it is
+# a human's call).
 
 TODO = @echo "Makefile: target '$@' is not filled in yet — see the header." && exit 1
 
@@ -31,19 +21,17 @@ FRONTEND_CHECK_IMAGE := file-linker-frontend:check
 BACKEND_TEST_BUILD   := docker build -f backend/build/Dockerfile --target test -t $(BACKEND_TEST_IMAGE) backend
 FRONTEND_CHECK_BUILD := docker build -f frontend/build/Dockerfile -t $(FRONTEND_CHECK_IMAGE) frontend
 
-## --- to define once infrastructure/ is scaffolded -------------------------------
-# COMPOSE       := <compose invocation against the file(s) in infrastructure/>
-# RUN           := <one-shot wrapper, e.g. $(COMPOSE) run --rm>
-# BACKEND_TEST  := <backend test command, run in its container>
-# BACKEND_LINT  := <backend lint command>
-# BACKEND_FMT   := <backend format command>
-
-## --- frontend (wired) ----------------------------------------------------
-# Each component owns its compose files under <component>/build/. Until a
-# root-level infrastructure/ compose exists, the root Makefile drives those
-# per-component files directly — the interface (these target names) is what
-# other agents and CI depend on, not the compose layout behind it.
+## --- infrastructure + backend ---------------------------------------------
+# Project names match infrastructure/Makefile and backend/Makefile, so both
+# entry points manage the same containers.
 NETWORK              := linker
+COMPOSE_MINIO        := docker compose -p minio --env-file infrastructure/minio/.env -f infrastructure/minio/docker-compose.yml
+COMPOSE_MONGO        := docker compose -p mongodb --env-file infrastructure/mongodb/.env -f infrastructure/mongodb/docker-compose.yml
+COMPOSE_REDIS        := docker compose -p redis -f infrastructure/redis/docker-compose.yml
+COMPOSE_BACKEND      := docker compose -p linker -f backend/build/docker-compose.yml
+BACKEND_URL          := http://localhost:10000
+
+## --- frontend ------------------------------------------------------------
 FRONTEND_PROJECT     := linker-frontend
 COMPOSE_FRONTEND     := docker compose -p $(FRONTEND_PROJECT) -f frontend/build/docker-compose.yml
 COMPOSE_FRONTEND_TST := docker compose -p $(FRONTEND_PROJECT)-test -f frontend/build/docker-compose.test.yml
@@ -52,13 +40,16 @@ COMPOSE_FRONTEND_TST := docker compose -p $(FRONTEND_PROJECT)-test -f frontend/b
 RUN_FRONTEND         := $(COMPOSE_FRONTEND_TST) run --rm --build frontend-test
 FRONTEND_TEST        := npm run test
 FRONTEND_LINT        := npm run lint
-# FRONTEND_FMT  := <no formatter wired yet — prettier not in package.json>
 FRONTEND_URL         := http://localhost:13000
 
+# Every compose project in the stack, in start order.
+PROJECTS             := minio mongodb redis linker $(FRONTEND_PROJECT)
+
 .DEFAULT_GOAL := help
-.PHONY: help up up-frontend up-backend down restart ps logs build rebuild \
-        sh-frontend sh-backend test test-frontend test-backend e2e \
-        lint lint-frontend lint-backend fmt check migrate clean network
+.PHONY: help up up-infra up-frontend up-backend setup-storage down restart ps logs \
+        build rebuild sh-frontend sh-backend test test-frontend test-backend e2e \
+        lint lint-frontend lint-backend fmt check migrate clean network \
+        env-infra env-backend env-frontend
 
 help: ## Show available targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) \
@@ -66,34 +57,48 @@ help: ## Show available targets
 
 ## --- run ---------------------------------------------------------------
 
-up: ## Start the full stack (detached)
-	$(TODO)
+up: up-backend up-frontend ## Start the full stack (detached)
 
-up-frontend: network ## Start only the frontend and what it depends on
+up-infra: network env-infra ## Start MinIO, MongoDB and Redis
+	$(COMPOSE_MINIO) up -d
+	$(COMPOSE_MONGO) up -d
+	$(COMPOSE_REDIS) up -d
+
+setup-storage: env-infra ## Create the MinIO user, bucket and policy (once, after the first up-infra)
+	$(COMPOSE_MINIO) exec minio bash /minio/setup.sh
+
+up-frontend: network env-frontend ## Start only the frontend and what it depends on
 	$(COMPOSE_FRONTEND) up -d --build
 	@echo "frontend: $(FRONTEND_URL)"
 
-up-backend: ## Start only the backend and what it depends on
-	$(TODO)
+up-backend: up-infra env-backend ## Start only the backend and what it depends on
+	$(COMPOSE_BACKEND) up -d --build
+	@echo "backend: $(BACKEND_URL)"
 
 down: ## Stop the stack, keep volumes
-	$(TODO)
+	@for p in $(PROJECTS); do docker compose -p $$p down; done
 
 restart: down up ## Restart the full stack
 
 ps: ## Show container status
-	$(TODO)
+	@for p in $(PROJECTS); do docker compose -p $$p ps; done
 
-logs: ## Tail logs from all services (make logs S=<service> for one)
-	$(TODO)
+logs: ## Tail logs from all services (make logs S=<container> for one)
+	@if [ -n "$(S)" ]; then docker logs -f --tail 100 "$(S)"; else \
+	  trap 'kill 0' INT TERM; \
+	  for p in $(PROJECTS); do docker compose -p $$p logs -f --tail 50 & done; \
+	  wait; \
+	fi
 
 ## --- build -------------------------------------------------------------
 
-build: ## Build all images
-	$(TODO)
+build: env-backend env-frontend ## Build all images
+	$(COMPOSE_BACKEND) build
+	$(COMPOSE_FRONTEND) build
 
-rebuild: ## Rebuild all images from scratch
-	$(TODO)
+rebuild: env-backend env-frontend ## Rebuild all images from scratch
+	$(COMPOSE_BACKEND) build --no-cache
+	$(COMPOSE_FRONTEND) build --no-cache
 
 sh-frontend: ## Shell into the frontend container
 	@if [ -n "$$($(COMPOSE_FRONTEND) ps -q file-linker-frontend 2>/dev/null)" ]; then \
@@ -104,7 +109,12 @@ sh-frontend: ## Shell into the frontend container
 	fi
 
 sh-backend: ## Shell into the backend container
-	$(TODO)
+	@if [ -n "$$($(COMPOSE_BACKEND) ps -q file-linker 2>/dev/null)" ]; then \
+	  $(COMPOSE_BACKEND) exec file-linker sh; \
+	else \
+	  echo "backend is not running — opening a one-shot container instead"; \
+	  $(BACKEND_TEST_BUILD) && docker run --rm -it $(BACKEND_TEST_IMAGE) sh; \
+	fi
 
 ## --- verify ------------------------------------------------------------
 
@@ -117,14 +127,8 @@ test-backend: ## Run backend tests (pytest) in its container
 	$(BACKEND_TEST_BUILD)
 	docker run --rm $(BACKEND_TEST_IMAGE) .venv/bin/pytest
 
-# Starts the frontend only. It joins the external `linker` network, and infra
-# and the backend are brought up through their own component Makefiles
-# (infrastructure/Makefile, backend/Makefile) onto that same network — so the
-# browser hits a real stack without this target owning the whole stack.
-# Then point the Playwright MCP at $(FRONTEND_URL).
-e2e: up-frontend ## Bring the stack up for browser E2E (driven via the Playwright MCP)
+e2e: up ## Bring the stack up for browser E2E (driven via the Playwright MCP)
 	@echo "E2E target: $(FRONTEND_URL) — drive it with the Playwright MCP"
-	@echo "backend/infra not included: run 'make -C infrastructure ...' and 'make -C backend ...' if the flow needs them"
 
 lint: lint-frontend lint-backend ## Lint every component
 
@@ -137,8 +141,13 @@ lint-backend: ## Lint + typecheck the backend (ruff, mypy) in its container
 	$(BACKEND_TEST_BUILD)
 	docker run --rm $(BACKEND_TEST_IMAGE) sh -c ".venv/bin/ruff check . && .venv/bin/mypy ."
 
-fmt: ## Format all code in place
-	$(TODO)
+fmt: ## Format the backend in place with ruff (the frontend has no formatter)
+	$(BACKEND_TEST_BUILD)
+	docker run --rm \
+	  -v "$(CURDIR)/backend/app/src:/app/src" \
+	  -v "$(CURDIR)/backend/app/main.py:/app/main.py" \
+	  -v "$(CURDIR)/backend/tests:/app/tests" \
+	  $(BACKEND_TEST_IMAGE) sh -c ".venv/bin/ruff check --fix src tests main.py && .venv/bin/ruff format src tests main.py"
 
 check: lint test ## Full pre-PR gate — must be green before a PR is opened
 
@@ -156,3 +165,15 @@ clean: ## Stop everything and delete volumes (destroys local data)
 # its own and still reach the others. Creating it is idempotent.
 network:
 	@docker network inspect $(NETWORK) >/dev/null 2>&1 || docker network create $(NETWORK)
+
+# Compose reports a missing env_file cryptically; say what to do instead.
+env-infra:
+	@for d in infrastructure/minio infrastructure/mongodb; do $(call need_env,$$d); done
+
+env-backend:
+	@$(call need_env,backend/build)
+
+env-frontend:
+	@$(call need_env,frontend/build)
+
+need_env = [ -f $(1)/.env ] || { echo "missing $(1)/.env — copy $(1)/.env.example to it and fill it in"; exit 1; }
