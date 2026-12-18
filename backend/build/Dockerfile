@@ -18,7 +18,8 @@ ENV PROMETHEUS_MULTIPROC_DIR=/tmp/prometheus_multiproc
 # Test / lint (used by `make lint-backend` and `make test-backend`)
 FROM base AS test
 
-RUN uv sync --frozen --no-cache
+# --locked (not --frozen) fails the gate when uv.lock is out of sync.
+RUN uv sync --locked --no-cache
 COPY tests /app/tests
 
 # Development
