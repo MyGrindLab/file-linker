@@ -4,9 +4,11 @@ import hashlib
 import hmac
 import json
 import time
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import stripe
 from bson import ObjectId
 from httpx import AsyncClient, Response
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -93,7 +95,12 @@ async def test_subscription_deleted_downgrades_the_user(
     client: AsyncClient,
     client_a_paid: AuthedClient,
     db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    async def none_left(**params: Any) -> SimpleNamespace:
+        return SimpleNamespace(data=[])
+
+    monkeypatch.setattr(stripe.Subscription, "list_async", none_left)
     await db.users.update_one(
         {"_id": ObjectId(client_a_paid.user_id)},
         {"$set": {"stripe_customer_id": "cus_1"}},
