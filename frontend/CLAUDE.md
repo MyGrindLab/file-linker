@@ -20,7 +20,7 @@ make up-frontend     # build + start the dev server on http://localhost:13000
 make sh-frontend     # shell into the container (falls back to a one-shot container)
 make test-frontend   # vitest run, in the container
 make lint-frontend   # eslint . + production build, in containers
-make e2e             # bring the frontend up for Playwright-MCP-driven E2E
+make e2e             # bring the full stack up for Playwright-MCP-driven E2E
 ```
 
 `make check` (lint + test for the whole repo, backend included) is the pre-PR gate.
