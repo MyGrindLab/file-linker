@@ -262,3 +262,33 @@ async def test_failed_cancel_is_a_503_and_keeps_the_user_paid(
     assert response.status_code == 503
     user = await db.users.find_one({"_id": ObjectId(client_a_paid.user_id)})
     assert user["is_paid"] is True
+
+
+async def test_canceling_twice_is_a_400(
+    client_a_paid: AuthedClient,
+    fake: FakeStripe,
+    db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+) -> None:
+    await _set_user(db, client_a_paid, stripe_customer_id="cus_1")
+    fake.subscriptions["sub_1"] = {"customer": "cus_1", "status": "active"}
+
+    statuses = [
+        (await client_a_paid.client.post("/api/payment/cancel/")).status_code
+        for _ in range(2)
+    ]
+
+    assert statuses == [204, 400]
+
+
+async def test_cancel_downgrades_when_stripe_has_nothing_left(
+    client_a_paid: AuthedClient,
+    fake: FakeStripe,
+    db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+) -> None:
+    await _set_user(db, client_a_paid, stripe_customer_id="cus_1")
+
+    response = await client_a_paid.client.post("/api/payment/cancel/")
+
+    assert response.status_code == 204
+    user = await db.users.find_one({"_id": ObjectId(client_a_paid.user_id)})
+    assert user["is_paid"] is False

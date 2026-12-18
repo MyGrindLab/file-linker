@@ -165,9 +165,12 @@ class PaymentService:
         if doc is None or not doc.get("stripe_customer_id"):
             raise ValueError("No active subscription found")
 
-        for subscription_id in await self._open_subscriptions(
-            doc["stripe_customer_id"]
-        ):
+        subscriptions = await self._open_subscriptions(doc["stripe_customer_id"])
+        # Paid here but not in Stripe means a missed webhook: still downgrade.
+        if not subscriptions and not doc["is_paid"]:
+            raise ValueError("No active subscription found")
+
+        for subscription_id in subscriptions:
             await stripe.Subscription.cancel_async(subscription_id)
 
         # Keep the customer: the next checkout reuses it.
