@@ -85,7 +85,7 @@ ps: ## Show container status
 
 logs: ## Tail logs from all services (make logs S=<container> for one)
 	@if [ -n "$(S)" ]; then docker logs -f --tail 100 "$(S)"; else \
-	  trap 'kill 0' INT TERM; \
+	  trap 'kill $$(jobs -p) 2>/dev/null' INT TERM; \
 	  for p in $(PROJECTS); do docker compose -p $$p logs -f --tail 50 & done; \
 	  wait; \
 	fi
