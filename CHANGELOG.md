@@ -17,6 +17,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 ### Changed
 
 ### Fixed
+- Pages load faster: scripts and styles are compressed, and browsers keep them between visits (KAN-67)
 - Unknown share links now return "not found" instead of a server error, and expired links stop serving files right away instead of waiting for cleanup ([#2](https://github.com/MyGrindLab/file-linker/pull/2), KAN-1)
 - Uploaded HTML and XML files can no longer run scripts on the app's site; shared files are served as plain text with browser protections ([#6](https://github.com/MyGrindLab/file-linker/pull/6), KAN-41)
 <!-- - The bug as the user experienced it, not the patch: `Login no longer crashes on an empty email ([#13](...), PROJ-124)` -->
