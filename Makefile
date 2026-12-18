@@ -77,7 +77,7 @@ ps: ## Show container status
 	docker ps -a --filter network=$(NETWORK)
 
 logs: ## Tail logs from all containers (make logs S=<container> for one)
-	@trap "kill 0" INT TERM; \
+	@trap 'kill $$(jobs -p) 2>/dev/null' INT TERM; \
 	for c in $(or $(S),$$(docker ps --filter network=$(NETWORK) --format "{{.Names}}")); do \
 	  docker logs -f --tail 50 $$c 2>&1 | sed "s/^/$$c | /" & \
 	done; wait
