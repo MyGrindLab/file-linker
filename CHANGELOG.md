@@ -29,6 +29,8 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - Google and GitHub sign-in only opens an existing account when the provider has verified the email, can't be started by another site, and no longer puts the login token in the URL ([#42](https://github.com/MyGrindLab/file-linker/pull/42), KAN-42, KAN-53)
 - Repeated wrong passwords and codes are locked out, for accounts and for protected files ([#42](https://github.com/MyGrindLab/file-linker/pull/42), KAN-45)
 - The backend refuses to start with missing or default secrets ([#42](https://github.com/MyGrindLab/file-linker/pull/42), KAN-56)
+- You can't end up paying for two subscriptions, and canceling stops all billing ([#44](https://github.com/MyGrindLab/file-linker/pull/44), KAN-48)
+- Stopping `make logs` no longer stops other programs started from the same script ([#46](https://github.com/MyGrindLab/file-linker/pull/46), KAN-46)
 - The landing page loads much faster: the app is compressed, cached, and split so each page downloads only what it needs ([#45](https://github.com/MyGrindLab/file-linker/pull/45), KAN-67)
 - Unknown share links now return "not found" instead of a server error, and expired links stop serving files right away instead of waiting for cleanup ([#2](https://github.com/MyGrindLab/file-linker/pull/2), KAN-1)
 - Uploaded HTML and XML files can no longer run scripts on the app's site; shared files are served as plain text with browser protections ([#6](https://github.com/MyGrindLab/file-linker/pull/6), KAN-41)

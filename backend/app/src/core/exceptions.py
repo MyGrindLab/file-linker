@@ -49,6 +49,11 @@ class NotFound(BaseHTTPException):
     detail: str = "Not Found"
 
 
+class PaymentUnavailable(BaseHTTPException):
+    status_code: int = status.HTTP_503_SERVICE_UNAVAILABLE
+    detail: str = "The payment service is unavailable. Please try again later."
+
+
 class Gone(BaseHTTPException):
     status_code: int = status.HTTP_410_GONE
     detail: str = "Gone"
