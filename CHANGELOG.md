@@ -18,6 +18,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - Images are only built and deployed after lint, type-check and tests pass, and the root `Makefile` has working targets to start, stop and build each component ([#38](https://github.com/MyGrindLab/file-linker/pull/38), KAN-46, KAN-47)
 
 ### Fixed
+- You can't end up paying for two subscriptions, and canceling stops all billing ([#44](https://github.com/MyGrindLab/file-linker/pull/44), KAN-48)
 - Stopping `make logs` no longer stops other programs started from the same script ([#46](https://github.com/MyGrindLab/file-linker/pull/46), KAN-46)
 - The landing page loads much faster: the app is compressed, cached, and split so each page downloads only what it needs ([#45](https://github.com/MyGrindLab/file-linker/pull/45), KAN-67)
 - Unknown share links now return "not found" instead of a server error, and expired links stop serving files right away instead of waiting for cleanup ([#2](https://github.com/MyGrindLab/file-linker/pull/2), KAN-1)

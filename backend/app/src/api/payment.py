@@ -1,13 +1,18 @@
+import logging
+
+import stripe
 from fastapi import Depends, Request
 from fastapi.routing import APIRouter
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
-from src.core.exceptions import BadRequest
+from src.core.exceptions import BadRequest, PaymentUnavailable
 from src.core.security import get_current_user
 from src.domain.schemas.payment import CheckoutSession
 from src.domain.schemas.user import User
 from src.domain.services.payment import PaymentService
 from src.infrastructure.database.mongo import get_db
+
+logger = logging.getLogger(__name__)
 
 payment_router = APIRouter(tags=["Payment"], prefix="/payment")
 
@@ -18,7 +23,13 @@ async def create_checkout(
     db: AsyncIOMotorDatabase = Depends(get_db),  # type: ignore[type-arg]
 ) -> CheckoutSession:
     service = PaymentService(db)
-    url = await service.create_checkout_session(user.id)
+    try:
+        url = await service.create_checkout_session(user.id)
+    except ValueError as e:
+        raise BadRequest(detail=str(e))
+    except stripe.StripeError as e:
+        logger.exception("Stripe request failed")
+        raise PaymentUnavailable() from e
     return CheckoutSession(url=url)
 
 
@@ -32,6 +43,9 @@ async def cancel_subscription(
         await service.cancel_subscription(user.id)
     except ValueError as e:
         raise BadRequest(detail=str(e))
+    except stripe.StripeError as e:
+        logger.exception("Stripe request failed")
+        raise PaymentUnavailable() from e
 
 
 @payment_router.post("/webhook/", name="Stripe webhook", include_in_schema=False)
