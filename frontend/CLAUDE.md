@@ -69,6 +69,7 @@ src/
 ├── utils/
 │   ├── apiError.js           # Response → always-safe message (FastAPI detail shapes)
 │   ├── format.js             # formatBytes, formatDate, expiryLabel, fileExtension
+│   ├── staleChunks.js        # Reload once when a deploy removed a lazy page chunk
 │   └── toast.js              # subscribeToToasts / emitToast pub-sub
 ├── data/
 │   └── marketingPages.js     # Marketing page definitions
@@ -172,6 +173,12 @@ rebuild, not just a restart.
 | `/pricing` | `UpgradePage` | Same page, marketing-facing path |
 | `/files` | `FilesPage` | Manage uploaded files (auth required) |
 | `/settings` | `SettingsPage` | Account settings (auth required) |
+
+## Loading speed
+
+Only `HomePage` is in the main bundle. Every other page is a `React.lazy` chunk in
+`App.jsx`; keep it that way, `ViewPage` alone pulls in pdf.js. `nginx.conf` gzips text,
+caches hashed `/assets/*` for a year and makes `index.html` revalidate.
 
 ## CI/CD
 
