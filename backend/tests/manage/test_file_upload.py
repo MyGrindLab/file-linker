@@ -1,5 +1,6 @@
 """Regression tests for the pre-existing upload/retrieve paths."""
 
+import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
@@ -10,6 +11,7 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from tests.manage.conftest import AuthedClient
 
 from src.core.settings import settings
+from src.domain.services.file import _B62
 
 
 async def test_anonymous_upload_succeeds_and_returns_view_link(
@@ -126,3 +128,22 @@ async def test_retrieve_not_yet_expired_link_still_serves(
     short_id = await upload_file(client)
     response = await client.get(f"/api/file/{short_id}/")
     assert response.status_code == 200
+
+
+async def test_short_id_does_not_reveal_storage_key(
+    client: AsyncClient,
+    db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+    upload_file: Callable[..., Awaitable[str]],
+) -> None:
+    short_id = await upload_file(client)
+    record = await db.files.find_one({"short_id": short_id})
+
+    number = 0
+    for char in short_id:
+        number = number * 62 + _B62.index(char)
+
+    assert record["filename"] != f"{uuid.UUID(int=number)}.txt"
+    # The link still resolves to the object through the API.
+    response = await client.get(f"/api/file/{short_id}/")
+    assert response.status_code == 200
+    assert response.content == b"hello world"

@@ -25,6 +25,9 @@ After starting, run the setup script inside the MinIO container to create the us
 docker exec -it minio bash /minio/setup.sh
 ```
 
+The bucket is private: files are reachable only through the API. If your local
+bucket was created before this was the case, re-run the script to close it.
+
 MinIO console: `http://localhost:9001`
 
 **Environment variables (`minio/.env`):**

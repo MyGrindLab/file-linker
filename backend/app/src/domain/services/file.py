@@ -121,9 +121,10 @@ class FileService:
         if len(content) > max_size:
             raise FileTooLarge()
 
-        uid = uuid_lib.uuid4()
-        filename = f"{uid}.{extension}"
-        short_id = _uuid_to_base62(uid)
+        # Two unrelated random ids: short_id is public and reversible, so it must
+        # never reveal the storage key.
+        filename = f"{uuid_lib.uuid4()}.{extension}"
+        short_id = _uuid_to_base62(uuid_lib.uuid4())
         content_type, _ = self.safe_content_type(extension)
 
         await self._storage.upload(filename, content, content_type)
