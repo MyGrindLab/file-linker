@@ -1,5 +1,6 @@
 """One subscription per user, and canceling stops all of them. Stripe is mocked."""
 
+import time
 from types import SimpleNamespace
 from typing import Any
 
@@ -198,3 +199,66 @@ async def test_deleted_subscription_downgrades_only_when_it_was_the_last(
 
     user = await db.users.find_one({"_id": ObjectId(client_a_paid.user_id)})
     assert user["is_paid"] is paid
+
+
+async def test_simultaneous_checkouts_open_only_one_session(
+    client_a: AuthedClient, fake: FakeStripe, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rival: list[int] = []
+
+    async def rival_arrives(**params: Any) -> SimpleNamespace:
+        if not rival:
+            rival.append(0)
+            rival[0] = await _checkout(client_a)
+        return await fake.list_sessions(**params)
+
+    monkeypatch.setattr(stripe.checkout.Session, "list_async", rival_arrives)
+
+    assert await _checkout(client_a) == 200
+    assert rival == [400]
+    assert len(fake.sessions) == 1
+
+
+async def test_checkout_lock_left_by_a_dead_worker_expires(
+    client_a: AuthedClient,
+    fake: FakeStripe,
+    db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+) -> None:
+    await _set_user(db, client_a, checkout_locked_until=time.time() + 60)
+    assert await _checkout(client_a) == 400
+
+    await _set_user(db, client_a, checkout_locked_until=time.time() - 1)
+    assert await _checkout(client_a) == 200
+
+
+async def test_stripe_outage_is_a_503_and_checkout_can_be_retried(
+    client_a: AuthedClient, fake: FakeStripe, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def down(**params: Any) -> None:
+        raise stripe.APIConnectionError("Stripe is down")
+
+    with monkeypatch.context() as outage:
+        outage.setattr(stripe.checkout.Session, "create_async", down)
+        assert await _checkout(client_a) == 503
+
+    assert await _checkout(client_a) == 200
+
+
+async def test_failed_cancel_is_a_503_and_keeps_the_user_paid(
+    client_a_paid: AuthedClient,
+    fake: FakeStripe,
+    db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def down(sub_id: str) -> None:
+        raise stripe.APIConnectionError("Stripe is down")
+
+    monkeypatch.setattr(stripe.Subscription, "cancel_async", down)
+    await _set_user(db, client_a_paid, stripe_customer_id="cus_1")
+    fake.subscriptions["sub_1"] = {"customer": "cus_1", "status": "active"}
+
+    response = await client_a_paid.client.post("/api/payment/cancel/")
+
+    assert response.status_code == 503
+    user = await db.users.find_one({"_id": ObjectId(client_a_paid.user_id)})
+    assert user["is_paid"] is True
