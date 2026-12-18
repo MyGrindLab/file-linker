@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import styled, { createGlobalStyle } from 'styled-components';
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
@@ -133,7 +134,7 @@ export default function FileViewer({ filename }) {
     }
 
     if (!res.ok) {
-      setError('File not found');
+      setError(res.status >= 500 ? 'File storage is having problems. Please try again later.' : 'File not found');
       return null;
     }
 
@@ -221,7 +222,16 @@ export default function FileViewer({ filename }) {
       </Overlay>
     );
   }
-  if (error) return <Overlay><StatusText>{error}</StatusText></Overlay>;
+  if (error) {
+    return (
+      <Overlay>
+        <div>
+          <StatusText>{error}</StatusText>
+          <HomeLink to="/">Go to the home page</HomeLink>
+        </div>
+      </Overlay>
+    );
+  }
 
   return (
     <>
@@ -393,6 +403,13 @@ const Overlay = styled.div`
 const StatusText = styled.p`
   font-size: 15px;
   color: #888;
+`;
+
+const HomeLink = styled(Link)`
+  display: block;
+  margin-top: 12px;
+  text-align: center;
+  color: #4CAF50;
 `;
 
 const PasswordBox = styled.form`

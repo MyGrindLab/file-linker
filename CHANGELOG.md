@@ -7,6 +7,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 ## [Unreleased]
 
 ### Added
+- Downloads can be resumed and seeked (HTTP range requests) ([#43](https://github.com/MyGrindLab/file-linker/pull/43), KAN-51)
 - CI runs backend (ruff, pytest via uv) and frontend (Vitest, build) checks on every push to a pull request, Dependabot's included; first frontend tests
 - Kubernetes deployment on a 2-node cluster, reconciled from Git by Argo CD
 - Merging to `master` now builds an immutable image and deploys it automatically
@@ -18,6 +19,10 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - Images are only built and deployed after lint, type-check and tests pass, and the root `Makefile` has working targets to start, stop and build each component ([#38](https://github.com/MyGrindLab/file-linker/pull/38), KAN-46, KAN-47)
 
 ### Fixed
+- Files can no longer be downloaded straight from storage, skipping their password or expiry ([#43](https://github.com/MyGrindLab/file-linker/pull/43), KAN-43)
+- A storage outage is reported as one instead of as "file not found" ([#43](https://github.com/MyGrindLab/file-linker/pull/43), KAN-50)
+- Large uploads and downloads no longer fill the server's memory ([#43](https://github.com/MyGrindLab/file-linker/pull/43), KAN-51)
+- Expired files are always removed from storage, even after a storage outage ([#43](https://github.com/MyGrindLab/file-linker/pull/43), KAN-52)
 - You can request a new email verification code, and codes now last an hour instead of a minute ([#42](https://github.com/MyGrindLab/file-linker/pull/42), KAN-44)
 - Mistyping your current password on Settings shows an error instead of logging you out ([#42](https://github.com/MyGrindLab/file-linker/pull/42), KAN-49)
 - Email addresses are validated and no longer case-sensitive, and one address can't hold two accounts ([#42](https://github.com/MyGrindLab/file-linker/pull/42), KAN-55)

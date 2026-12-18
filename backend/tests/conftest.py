@@ -14,11 +14,13 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from tests.storage_fakes import stored_file
+
 from src.api.file import file_router
 from src.core.exceptions import FileNotFound
 from src.core.handlers import add_exception_handlers
 from src.core.settings import settings
-from src.domain.schemas.file import FileData
+from src.domain.dataclasses.file import StoredFile
 from src.infrastructure.database.mongo import get_db
 
 
@@ -46,14 +48,15 @@ class FakeStorage:
 
     objects: dict[str, tuple[bytes, str]] = {}
 
-    async def upload(self, filename: str, body: bytes, content_type: str) -> None:
-        self.objects[filename] = (body, content_type)
+    async def upload(self, filename: str, source: Any, content_type: str) -> None:
+        self.objects[filename] = (await source.read(), content_type)
 
-    async def retrieve(self, filename: str) -> FileData:
+    async def retrieve(
+        self, filename: str, byte_range: str | None = None
+    ) -> StoredFile:
         if filename not in self.objects:
             raise FileNotFound()
-        body, content_type = self.objects[filename]
-        return FileData(filename=filename, content=body, content_type=content_type)
+        return stored_file(self.objects[filename][0], byte_range)
 
 
 @pytest.fixture
