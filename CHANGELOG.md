@@ -15,6 +15,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - File management section at `/files` for viewing, replacing, password-protecting and deleting your uploaded files ([#3](https://github.com/MyGrindLab/file-linker/pull/3), KAN-2)
 
 ### Changed
+- Lint, type checks and tests must pass before a new version is built and deployed; the root `Makefile` now covers the whole stack (`make up`, `down`, `logs`, `build`, `fmt`, …) (KAN-46)
 
 ### Fixed
 - Unknown share links now return "not found" instead of a server error, and expired links stop serving files right away instead of waiting for cleanup ([#2](https://github.com/MyGrindLab/file-linker/pull/2), KAN-1)
