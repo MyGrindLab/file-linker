@@ -1,4 +1,6 @@
+import hashlib
 import logging
+from contextlib import suppress
 from typing import Any
 
 import stripe
@@ -26,16 +28,19 @@ class PaymentService:
 
         customer_id = doc.get("stripe_customer_id") or await self._create_customer(doc)
 
-        # Paid a moment ago, and the webhook hasn't arrived yet.
-        if await self._open_subscriptions(customer_id):
-            raise ValueError("You already have an active subscription")
-
         # Two checkout tabs would be two subscriptions, so only the newest works.
         sessions = await stripe.checkout.Session.list_async(
             customer=customer_id, status="open", limit=100
         )
         for open_session in sessions.data:
-            await stripe.checkout.Session.expire_async(open_session.id)
+            # Refused if it was paid or expired in the meantime; the check below
+            # catches the former.
+            with suppress(stripe.InvalidRequestError):
+                await stripe.checkout.Session.expire_async(open_session.id)
+
+        # Paid a moment ago, and the webhook hasn't arrived yet.
+        if await self._open_subscriptions(customer_id):
+            raise ValueError("You already have an active subscription")
 
         session = await stripe.checkout.Session.create_async(
             customer=customer_id,
@@ -61,11 +66,13 @@ class PaymentService:
 
     async def _create_customer(self, doc: dict[str, Any]) -> str:
         user_id = str(doc["_id"])
+        email_hash = hashlib.sha256(doc["email"].encode()).hexdigest()[:16]
         customer = await stripe.Customer.create_async(
             email=doc["email"],
             metadata={"user_id": user_id},
-            # Parallel requests get the same customer back.
-            idempotency_key=f"customer-{user_id}",
+            # Parallel requests get the same customer back. Stripe rejects a key
+            # reused with other parameters, so it has to change with the email.
+            idempotency_key=f"customer-{user_id}-{email_hash}",
         )
         await self._db.users.update_one(
             {"_id": doc["_id"]}, {"$set": {"stripe_customer_id": customer.id}}
@@ -108,7 +115,8 @@ class PaymentService:
         elif event["type"] == "customer.subscription.deleted":
             subscription = event["data"]["object"]
             customer_id = subscription.get("customer")
-            if customer_id:
+            # Still paying for another one means still Pro.
+            if customer_id and not await self._open_subscriptions(customer_id):
                 await self._db.users.update_one(
                     {"stripe_customer_id": customer_id}, {"$set": {"is_paid": False}}
                 )

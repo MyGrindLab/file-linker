@@ -10,6 +10,8 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from tests.manage.conftest import AuthedClient
 
+from src.domain.services.payment import PaymentService
+
 
 class FakeStripe:
     def __init__(self) -> None:
@@ -157,3 +159,42 @@ async def test_cancel_without_a_subscription_is_a_400(
 ) -> None:
     response = await client_a.client.post("/api/payment/cancel/")
     assert response.status_code == 400
+
+
+async def test_session_paid_while_being_replaced_is_not_paid_twice(
+    client_a: AuthedClient, fake: FakeStripe, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _checkout(client_a)
+
+    async def already_paid(session_id: str) -> None:
+        fake.subscriptions["sub_1"] = {"customer": "cus_1", "status": "active"}
+        raise stripe.InvalidRequestError("Session is complete", param=None)
+
+    monkeypatch.setattr(stripe.checkout.Session, "expire_async", already_paid)
+
+    assert await _checkout(client_a) == 400
+    assert len(fake.sessions) == 1
+
+
+@pytest.mark.parametrize(("other_status", "paid"), [("active", True), (None, False)])
+async def test_deleted_subscription_downgrades_only_when_it_was_the_last(
+    client_a_paid: AuthedClient,
+    fake: FakeStripe,
+    db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+    monkeypatch: pytest.MonkeyPatch,
+    other_status: str | None,
+    paid: bool,
+) -> None:
+    await _set_user(db, client_a_paid, stripe_customer_id="cus_1")
+    if other_status:
+        fake.subscriptions["sub_2"] = {"customer": "cus_1", "status": other_status}
+    event = {
+        "type": "customer.subscription.deleted",
+        "data": {"object": {"customer": "cus_1"}},
+    }
+    monkeypatch.setattr(stripe.Webhook, "construct_event", lambda *args: event)
+
+    await PaymentService(db).handle_webhook(b"", "")
+
+    user = await db.users.find_one({"_id": ObjectId(client_a_paid.user_id)})
+    assert user["is_paid"] is paid
