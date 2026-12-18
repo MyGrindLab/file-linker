@@ -18,7 +18,10 @@ async def create_checkout(
     db: AsyncIOMotorDatabase = Depends(get_db),  # type: ignore[type-arg]
 ) -> CheckoutSession:
     service = PaymentService(db)
-    url = await service.create_checkout_session(user.id)
+    try:
+        url = await service.create_checkout_session(user.id)
+    except ValueError as e:
+        raise BadRequest(detail=str(e))
     return CheckoutSession(url=url)
 
 

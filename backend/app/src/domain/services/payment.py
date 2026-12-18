@@ -1,4 +1,5 @@
 import logging
+from typing import Any
 
 import stripe
 from bson import ObjectId
@@ -15,7 +16,29 @@ class PaymentService:
 
     async def create_checkout_session(self, user_id: str) -> str:
         stripe.api_key = settings.STRIPE_SECRET_KEY
+
+        doc = await self._db.users.find_one({"_id": ObjectId(user_id)})
+        if doc is None:
+            raise ValueError("User not found")
+        # From the database, not the JWT, which can be up to a week old.
+        if doc["is_paid"]:
+            raise ValueError("You already have an active subscription")
+
+        customer_id = doc.get("stripe_customer_id") or await self._create_customer(doc)
+
+        # Paid a moment ago, and the webhook hasn't arrived yet.
+        if await self._open_subscriptions(customer_id):
+            raise ValueError("You already have an active subscription")
+
+        # Two checkout tabs would be two subscriptions, so only the newest works.
+        sessions = await stripe.checkout.Session.list_async(
+            customer=customer_id, status="open", limit=100
+        )
+        for open_session in sessions.data:
+            await stripe.checkout.Session.expire_async(open_session.id)
+
         session = await stripe.checkout.Session.create_async(
+            customer=customer_id,
             payment_method_types=["card"],
             mode="subscription",
             line_items=[
@@ -30,10 +53,35 @@ class PaymentService:
                 }
             ],
             metadata={"user_id": user_id},
+            subscription_data={"metadata": {"user_id": user_id}},
             success_url=settings.STRIPE_SUCCESS_URL,
             cancel_url=settings.STRIPE_CANCEL_URL,
         )
         return str(session.url)
+
+    async def _create_customer(self, doc: dict[str, Any]) -> str:
+        user_id = str(doc["_id"])
+        customer = await stripe.Customer.create_async(
+            email=doc["email"],
+            metadata={"user_id": user_id},
+            # Parallel requests get the same customer back.
+            idempotency_key=f"customer-{user_id}",
+        )
+        await self._db.users.update_one(
+            {"_id": doc["_id"]}, {"$set": {"stripe_customer_id": customer.id}}
+        )
+        return str(customer.id)
+
+    @staticmethod
+    async def _open_subscriptions(customer_id: str) -> list[str]:
+        """Ids of everything that bills, or may start to again (e.g. past due)."""
+        # Without `status`, Stripe returns all but the canceled ones.
+        page = await stripe.Subscription.list_async(customer=customer_id, limit=100)
+        return [
+            s.id
+            for s in page.data
+            if s.status not in ("incomplete", "incomplete_expired")
+        ]
 
     async def handle_webhook(self, payload: bytes, sig_header: str) -> None:
         stripe.api_key = settings.STRIPE_SECRET_KEY
@@ -72,13 +120,12 @@ class PaymentService:
         if doc is None or not doc.get("stripe_customer_id"):
             raise ValueError("No active subscription found")
 
-        subscriptions = stripe.Subscription.list(
-            customer=doc["stripe_customer_id"], status="active", limit=1
-        )
-        if subscriptions.data:
-            stripe.Subscription.cancel(subscriptions.data[0].id)
+        for subscription_id in await self._open_subscriptions(
+            doc["stripe_customer_id"]
+        ):
+            await stripe.Subscription.cancel_async(subscription_id)
 
+        # Keep the customer: the next checkout reuses it.
         await self._db.users.update_one(
-            {"_id": ObjectId(user_id)},
-            {"$set": {"is_paid": False, "stripe_customer_id": None}},
+            {"_id": ObjectId(user_id)}, {"$set": {"is_paid": False}}
         )
