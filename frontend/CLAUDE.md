@@ -20,7 +20,7 @@ make up-frontend     # build + start the dev server on http://localhost:13000
 make sh-frontend     # shell into the container (falls back to a one-shot container)
 make test-frontend   # vitest run, in the container
 make lint-frontend   # eslint . + production build, in containers
-make e2e             # bring the frontend up for Playwright-MCP-driven E2E
+make e2e             # bring the full stack up for Playwright-MCP-driven E2E
 ```
 
 `make check` (lint + test for the whole repo, backend included) is the pre-PR gate.
@@ -69,6 +69,7 @@ src/
 ├── utils/
 │   ├── apiError.js           # Response → always-safe message (FastAPI detail shapes)
 │   ├── format.js             # formatBytes, formatDate, expiryLabel, fileExtension
+│   ├── staleChunks.js        # Reload once when a deploy removed a lazy page chunk
 │   └── toast.js              # subscribeToToasts / emitToast pub-sub
 ├── data/
 │   └── marketingPages.js     # Marketing page definitions
@@ -172,6 +173,12 @@ rebuild, not just a restart.
 | `/pricing` | `UpgradePage` | Same page, marketing-facing path |
 | `/files` | `FilesPage` | Manage uploaded files (auth required) |
 | `/settings` | `SettingsPage` | Account settings (auth required) |
+
+## Loading speed
+
+Only `HomePage` is in the main bundle. Every other page is a `React.lazy` chunk in
+`App.jsx`; keep it that way, `ViewPage` alone pulls in pdf.js. `nginx.conf` gzips text,
+caches hashed `/assets/*` for a year and makes `index.html` revalidate.
 
 ## CI/CD
 
