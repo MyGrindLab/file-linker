@@ -146,7 +146,7 @@ export default function RegisterPage() {
           <>
             <Title>Check your email</Title>
             <Hint>
-              Enter the 5-digit code we sent to <strong>{email}</strong> to confirm your account.
+              Enter the 6-digit code we sent to <strong>{email}</strong> to confirm your account.
             </Hint>
             <form onSubmit={handleVerify}>
               <Field>
@@ -155,7 +155,7 @@ export default function RegisterPage() {
                   type="text"
                   inputMode="numeric"
                   pattern="\d{5}"
-                  maxLength={5}
+                  maxLength={6}
                   value={code}
                   onChange={e => setCode(e.target.value.replace(/\D/g, ''))}
                   placeholder="12345"

@@ -13,8 +13,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The same gate PRs get (`make check`). Nothing is built or deployed until it
+  # passes.
+  check:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   build:
     name: Build and Push image
+    needs: check
     runs-on: ubuntu-latest
     permissions:
       contents: read
