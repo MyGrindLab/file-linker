@@ -102,4 +102,7 @@ class Attempts:
         await redis_wrapper.redis.delete(self._own)
         if self._shared:
             # Give back this attempt only; other IPs' failures still count.
-            await redis_wrapper.redis.decr(self._shared)
+            left = await redis_wrapper.redis.decr(self._shared)
+            if left < 0:
+                # It expired meanwhile, and DECR recreated it without an expiry.
+                await redis_wrapper.redis.delete(self._shared)

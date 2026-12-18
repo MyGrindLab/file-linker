@@ -10,6 +10,7 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from main import app
 from tests.auth.conftest import PASSWORD
 
+from src.core.rate_limit import Attempts
 from src.core.settings import settings
 from src.domain.services.password import crypt_password
 
@@ -180,3 +181,15 @@ async def test_lockout_expires(
     assert len(keys) == 2
     for key in keys:
         assert 0 < await redis.ttl(key) <= settings.ATTEMPT_WINDOW_SECONDS
+
+
+async def test_success_after_the_window_expired_leaves_no_counter_behind(
+    client: AsyncClient, redis: FakeAsyncRedis
+) -> None:
+    attempts = Attempts("login", EMAIL, "1.2.3.4")
+    await attempts.spend()
+    await redis.flushall()  # what expiry does
+
+    await attempts.succeed()
+
+    assert await redis.keys("*") == []
