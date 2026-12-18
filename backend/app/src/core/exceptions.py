@@ -54,6 +54,16 @@ class Gone(BaseHTTPException):
     detail: str = "Gone"
 
 
+class RangeNotSatisfiable(BaseHTTPException):
+    status_code: int = status.HTTP_416_REQUESTED_RANGE_NOT_SATISFIABLE
+    detail: str = "Range Not Satisfiable"
+
+
+class StorageUnavailable(BaseHTTPException):
+    status_code: int = status.HTTP_503_SERVICE_UNAVAILABLE
+    detail: str = "File storage is unavailable. Please try again later."
+
+
 class FileNotFound(Exception):
     pass
 

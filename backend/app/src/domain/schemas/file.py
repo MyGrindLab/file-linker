@@ -6,13 +6,6 @@ from pydantic import BaseModel, Field, field_validator
 from src.core.settings import settings
 
 
-class FileData(BaseModel):
-    filename: str = Field(..., description="File name")
-    content: bytes = Field(..., description="File content")
-    content_type: str = Field(..., description="Content type")
-    as_attachment: bool = Field(False, description="Serve as attachment")
-
-
 class FileInfo(BaseModel):
     short_id: str = Field(..., description="Short id")
     original_filename: str = Field(..., description="File name")

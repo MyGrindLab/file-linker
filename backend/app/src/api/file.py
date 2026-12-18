@@ -5,9 +5,11 @@ from fastapi import Depends, File, Form, Header, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRouter
 from motor.motor_asyncio import AsyncIOMotorDatabase
+from starlette.types import Receive, Scope, Send
 
 from src.core.rate_limit import client_ip
 from src.core.security import get_current_user, get_optional_user
+from src.domain.dataclasses.file import StoredFile
 from src.domain.schemas.file import FileInfo, FileList, FilePasswordSet
 from src.domain.schemas.link import Link
 from src.domain.schemas.user import User
@@ -15,6 +17,28 @@ from src.domain.services.file import FileService
 from src.infrastructure.database.mongo import get_db
 
 file_router = APIRouter(tags=["Files"], prefix="/file")
+
+
+class _StoredFileResponse(StreamingResponse):
+    """Streams a stored file and closes it, also when the client hangs up."""
+
+    def __init__(self, stored: StoredFile, media_type: str) -> None:
+        super().__init__(
+            stored.chunks,
+            status_code=206 if stored.content_range else 200,
+            media_type=media_type,
+        )
+        self.headers["Content-Length"] = str(stored.size)
+        self.headers["Accept-Ranges"] = "bytes"
+        if stored.content_range:
+            self.headers["Content-Range"] = stored.content_range
+        self._stored = stored
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self._stored.close()
 
 
 @file_router.post("/upload/", name="Upload file")
@@ -90,14 +114,22 @@ async def view_file(
     request: Request,
     short_id: str,
     x_file_password: Annotated[str | None, Header()] = None,
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+    if_range: Annotated[str | None, Header()] = None,
     db: AsyncIOMotorDatabase = Depends(get_db),  # type: ignore[type-arg]
 ) -> StreamingResponse:
     service = FileService()
     data = await service.retrieve(
-        short_id, db, x_file_password, client_ip(request)
+        short_id,
+        db,
+        x_file_password,
+        client_ip(request),
+        # If-Range asks "only if unchanged", and we hand out nothing to compare
+        # with. The whole file is always a correct answer.
+        byte_range=None if if_range else range_header,
     )
 
-    response = StreamingResponse(iter([data.content]), media_type=data.content_type)
+    response = _StoredFileResponse(data.stored, media_type=data.content_type)
     encoded_filename = quote(data.filename, safe="")
     disposition = "attachment" if data.as_attachment else "inline"
     response.headers["Content-Disposition"] = (

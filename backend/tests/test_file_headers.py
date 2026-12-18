@@ -96,8 +96,9 @@ async def test_png_and_pdf_keep_their_type_with_security_headers(
 
 
 async def test_unknown_extension_fallback_is_octet_stream_attachment(
-    client: httpx.AsyncClient, storage: type[FakeStorage]
+    client: httpx.AsyncClient, db: FakeDB, storage: type[FakeStorage]
 ) -> None:
+    await db.files.insert_one({"filename": "abc.svg"})
     storage.objects["abc.svg"] = (b"<svg onload=alert(1)/>", "image/svg+xml")
 
     resp = await client.get("/api/file/abc.svg/")

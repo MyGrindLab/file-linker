@@ -16,6 +16,7 @@ import os
 from collections.abc import AsyncIterator, Awaitable, Callable, Generator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 os.environ["DEBUG"] = "true"
 
@@ -32,11 +33,12 @@ from mongomock_motor import AsyncMongoMockClient  # noqa: E402
 from motor.motor_asyncio import AsyncIOMotorDatabase  # noqa: E402
 
 from main import app  # noqa: E402
+from tests.storage_fakes import stored_file  # noqa: E402
 
 import src.domain.services.file as file_service_module  # noqa: E402
 from src.core.exceptions import FileNotFound  # noqa: E402
 from src.core.security import create_access_token  # noqa: E402
-from src.domain.schemas.file import FileData  # noqa: E402
+from src.domain.dataclasses.file import StoredFile  # noqa: E402
 from src.infrastructure.database.mongo import get_db  # noqa: E402
 
 
@@ -49,18 +51,19 @@ class FakeStorageClient:
     async def upload(
         self,
         filename: str,
-        body: bytes,
+        source: Any,
         content_type: str = "application/octet-stream",
         bucket: str | None = None,
     ) -> str:
-        self.objects[filename] = (body, content_type)
+        self.objects[filename] = (await source.read(), content_type)
         return filename
 
-    async def retrieve(self, filename: str, bucket: str | None = None) -> FileData:
+    async def retrieve(
+        self, filename: str, byte_range: str | None = None
+    ) -> StoredFile:
         if filename not in self.objects:
             raise FileNotFound
-        content, content_type = self.objects[filename]
-        return FileData(filename=filename, content=content, content_type=content_type)
+        return stored_file(self.objects[filename][0], byte_range)
 
     async def delete(self, filename: str, bucket: str | None = None) -> None:
         if filename not in self.objects:

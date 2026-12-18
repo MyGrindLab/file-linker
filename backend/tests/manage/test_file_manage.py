@@ -272,15 +272,14 @@ async def test_replace_content_different_extension_swaps_s3_keys(
     assert get_response.content == b"\x89PNG new bytes"
 
 
-async def test_replace_content_same_extension_overwrites_in_place(
+async def test_replace_content_same_extension_gets_a_new_key(
     client_a: AuthedClient,
     upload_file: UploadFn,
     fake_storage: FakeStorageClient,
     db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
 ) -> None:
-    """Regression test: when the new extension matches the old one, the S3
-    key is identical, so an unguarded "delete the old object" would erase
-    what was just written."""
+    """The old object stays intact until the record points at the new one, and
+    deleting it afterwards must not touch what was just written."""
     short_id = await upload_file(
         client_a.client, filename="original.txt", content=b"version-1"
     )
@@ -294,9 +293,8 @@ async def test_replace_content_same_extension_overwrites_in_place(
     assert response.status_code == 200, response.text
 
     new_record = await db.files.find_one({"short_id": short_id})
-    assert new_record["filename"] == old_key
-    assert old_key in fake_storage.objects
-    assert fake_storage.objects[old_key][0] == b"version-2"
+    assert new_record["filename"] != old_key
+    assert set(fake_storage.objects) == {new_record["filename"]}
 
     get_response = await client_a.client.get(f"/api/file/{short_id}/")
     assert get_response.status_code == 200
