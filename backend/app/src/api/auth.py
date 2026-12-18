@@ -108,10 +108,11 @@ async def resend_code(
 )
 async def verify_email(
     body: EmailCheck,
+    request: Request,
     db: AsyncIOMotorDatabase = Depends(get_db),  # type: ignore[type-arg]
 ) -> Token:
     service = AuthService(db)
-    user = await service.verify_email(body)
+    user = await service.verify_email(body, client_ip(request))
     return Token(access_token=create_access_token(user.id, user.is_paid))
 
 

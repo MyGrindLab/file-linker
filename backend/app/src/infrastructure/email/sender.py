@@ -73,7 +73,7 @@ async def _send_email(data: EmailMessage) -> None:
 
 
 async def send_code_to_email(email: str, bg: BackgroundTasks) -> None:
-    code: int = 10000 + secrets.randbelow(90000)
+    code: int = 100000 + secrets.randbelow(900000)
 
     redis = RedisClient()
 

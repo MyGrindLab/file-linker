@@ -92,6 +92,25 @@ async def test_verification_code_guesses_lock_out(
     assert await verify(sent_codes[-1]) == 429
 
 
+async def test_code_guesses_from_elsewhere_do_not_lock_the_owner_out(
+    client: AsyncClient, sent_codes: list[int]
+) -> None:
+    body = {"email": EMAIL, "password": PASSWORD}
+    await client.post("/api/auth/register/", json=body)
+    async with _from_ip("6.6.6.6") as attacker, _from_ip("7.7.7.7") as owner:
+        for _ in range(15):
+            await attacker.post(
+                "/api/auth/verify-email/", json={"email": EMAIL, "code": 0}
+            )
+
+        response = await owner.post(
+            "/api/auth/verify-email/", json={"email": EMAIL, "code": sent_codes[-1]}
+        )
+
+    assert response.status_code == 200
+    assert 100000 <= sent_codes[-1] <= 999999
+
+
 async def test_old_password_guesses_lock_out(
     client: AsyncClient, sign_up: SignUp
 ) -> None:

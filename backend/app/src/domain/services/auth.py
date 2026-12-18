@@ -48,9 +48,10 @@ class AuthService:
         if doc is not None and not doc.get("is_verified", True):
             await send_code_to_email(email, bg)
 
-    async def verify_email(self, data: EmailCheck) -> User:
-        # Not per IP: the code is only five digits, so the total has to be small.
-        attempts = Attempts("verify-email", data.email)
+    async def verify_email(
+        self, data: EmailCheck, client_ip: str | None = None
+    ) -> User:
+        attempts = Attempts("verify-email", data.email, client_ip)
         await attempts.spend()
         await verify_email_code(data)
         await attempts.succeed()
