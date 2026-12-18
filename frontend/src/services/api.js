@@ -66,6 +66,23 @@ export async function verifyEmail(email, code) {
   });
 }
 
+export async function resendCode(email) {
+  return fetch(`${BASE}/auth/resend-code/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+}
+
+/**
+ * POST /auth/oauth/exchange/ — trade the short-lived HttpOnly cookie set by the
+ * OAuth callback for the JWT. Works once.
+ * 200 -> { access_token }
+ */
+export async function exchangeOAuthLogin() {
+  return fetch(`${BASE}/auth/oauth/exchange/`, { method: 'POST', credentials: 'include' });
+}
+
 export function googleOAuthUrl() {
   return `${BASE}/auth/google/`;
 }

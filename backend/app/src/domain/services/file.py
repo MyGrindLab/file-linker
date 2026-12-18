@@ -1,4 +1,5 @@
 import logging
+import re
 import uuid as uuid_lib
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -16,8 +17,10 @@ from src.core.exceptions import (
     NotFound,
     Unauthorized,
 )
+from src.core.rate_limit import Attempts
 from src.core.settings import settings
-from src.domain.schemas.file import FileData, FileInfo, FileList
+from src.domain.dataclasses.file import FileDownload
+from src.domain.schemas.file import FileInfo, FileList
 from src.domain.schemas.link import Link
 from src.domain.schemas.user import User
 from src.domain.services.password import crypt_password, verify_password
@@ -27,6 +30,10 @@ logger = logging.getLogger(__name__)
 
 _B62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
+# One plain byte range. Anything else is ignored and gets the whole file, which
+# the HTTP spec allows.
+_BYTE_RANGE = re.compile(r"bytes=(\d+-\d*|-\d+)")
+
 
 def _uuid_to_base62(uid: uuid_lib.UUID) -> str:
     n = uid.int
@@ -35,6 +42,11 @@ def _uuid_to_base62(uid: uuid_lib.UUID) -> str:
         result.append(_B62[n % 62])
         n //= 62
     return "".join(reversed(result))
+
+
+def _new_storage_key(extension: str) -> str:
+    """Random, and unrelated to the public short_id, which must not reveal it."""
+    return f"{uuid_lib.uuid4()}.{extension}"
 
 
 class FileService:
@@ -117,16 +129,15 @@ class FileService:
 
         max_size, ttl_days = self._tier_limits(user)
 
-        content = await file.read()
-        if len(content) > max_size:
+        size = file.size or 0
+        if size > max_size:
             raise FileTooLarge()
 
-        uid = uuid_lib.uuid4()
-        filename = f"{uid}.{extension}"
-        short_id = _uuid_to_base62(uid)
+        filename = _new_storage_key(extension)
+        short_id = _uuid_to_base62(uuid_lib.uuid4())
         content_type, _ = self.safe_content_type(extension)
 
-        await self._storage.upload(filename, content, content_type)
+        await self._storage.upload(filename, file, content_type)
 
         await db.files.insert_one(
             {
@@ -134,7 +145,7 @@ class FileService:
                 "short_id": short_id,
                 "original_filename": file.filename,
                 "user_id": user.id if user else None,
-                "size_bytes": len(content),
+                "size_bytes": size,
                 "password_hash": crypt_password(password) if password else None,
                 "expires_at": datetime.now(UTC) + timedelta(days=ttl_days)
                 if ttl_days is not None
@@ -150,38 +161,48 @@ class FileService:
         short_id: str,
         db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
         password: str | None = None,
-    ) -> FileData:
-        record = await db.files.find_one(
-            {"short_id": short_id}
-        ) or await db.files.find_one({"filename": short_id})
+        client_ip: str | None = None,
+        byte_range: str | None = None,
+    ) -> FileDownload:
+        """Open a file for download. The caller must close `stored`."""
+        record = await db.files.find_one({"short_id": short_id})
+        if record is None:
+            # Links from before short ids existed use the storage key.
+            record = await db.files.find_one({"filename": short_id, "short_id": None})
+        if record is None:
+            raise NotFound(detail="File not found")
 
-        if record and record.get("is_active", True) is False:
+        if record.get("is_active", True) is False:
             raise Gone(detail="Link is no longer active")
 
-        if record and self._is_expired(record):
+        if self._is_expired(record):
             raise Gone(detail="Link has expired")
 
-        if record and record.get("password_hash"):
+        if record.get("password_hash"):
             if password is None:
                 raise Locked(detail="Password required")
+            attempts = Attempts("file", str(record["_id"]), client_ip)
+            await attempts.spend()
             if not verify_password(password, record["password_hash"]):
                 raise Forbidden(detail="Invalid password")
+            await attempts.succeed()
 
-        storage_key = record["filename"] if record else short_id
+        if byte_range and not _BYTE_RANGE.fullmatch(byte_range):
+            byte_range = None
+
+        storage_key = record["filename"]
         try:
-            data = await self._storage.retrieve(storage_key)
+            stored = await self._storage.retrieve(storage_key, byte_range)
         except FileNotFound:
             raise NotFound(detail="File not found") from None
         extension = storage_key.rsplit(".", 1)[-1] if "." in storage_key else ""
         content_type, as_attachment = self.safe_content_type(extension)
 
-        return FileData(
-            filename=record.get("original_filename", storage_key)
-            if record
-            else storage_key,
-            content=data.content,
+        return FileDownload(
+            filename=record.get("original_filename", storage_key),
             content_type=content_type,
             as_attachment=as_attachment,
+            stored=stored,
         )
 
     async def list_files(
@@ -220,21 +241,22 @@ class FileService:
 
         max_size, _ = self._tier_limits(user)
 
-        content = await file.read()
-        if len(content) > max_size:
+        size = file.size or 0
+        if size > max_size:
             raise FileTooLarge()
 
+        # Always a new key: until the record is updated, the link keeps serving
+        # the old content, whole, whatever fails on the way.
         old_key = record["filename"]
-        uid = old_key.rsplit(".", 1)[0]
-        new_key = f"{uid}.{new_extension}"
+        new_key = _new_storage_key(new_extension)
         content_type, _ = self.safe_content_type(new_extension)
 
-        await self._storage.upload(new_key, content, content_type)
+        await self._storage.upload(new_key, file, content_type)
 
         updated_fields = {
             "filename": new_key,
             "original_filename": file.filename,
-            "size_bytes": len(content),
+            "size_bytes": size,
             "updated_at": datetime.now(UTC),
         }
 
@@ -244,19 +266,16 @@ class FileService:
             )
         except Exception:
             # The record still points at old_key; don't orphan the new object.
-            # (Same key means we overwrote in place — nothing to undo.)
-            if new_key != old_key:
-                try:
-                    await self._storage.delete(new_key)
-                except Exception:
-                    logger.warning("Failed to delete orphan %s from S3", new_key)
+            try:
+                await self._storage.delete(new_key)
+            except Exception:
+                logger.warning("Failed to delete orphan %s from S3", new_key)
             raise
 
-        if new_key != old_key:
-            try:
-                await self._storage.delete(old_key)
-            except Exception:
-                logger.warning("Failed to delete %s from S3", old_key)
+        try:
+            await self._storage.delete(old_key)
+        except Exception:
+            logger.warning("Failed to delete %s from S3", old_key)
 
         return FileInfo.from_record({**record, **updated_fields})
 

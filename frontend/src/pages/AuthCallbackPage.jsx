@@ -1,19 +1,30 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Seo from '../components/Seo';
 import { useAuth } from '../context/AuthContext';
+import { exchangeOAuthLogin } from '../services/api';
+import { emitToast } from '../utils/toast';
 
 export default function AuthCallbackPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  // The exchange works once, and StrictMode runs effects twice.
+  const started = useRef(false);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get('token');
-    if (token) {
-      login(token);
-    }
-    navigate('/', { replace: true });
+    if (started.current) return;
+    started.current = true;
+
+    exchangeOAuthLogin()
+      .then(async (res) => {
+        if (!res.ok) throw new Error('OAuth exchange failed');
+        login((await res.json()).access_token);
+        navigate('/', { replace: true });
+      })
+      .catch(() => {
+        emitToast('Sign-in failed. Please try again.');
+        navigate('/login', { replace: true });
+      });
   }, [login, navigate]);
 
   return (

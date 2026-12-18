@@ -1,7 +1,8 @@
 from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
-from src.core.exceptions import BadRequest, Unauthorized
+from src.core.exceptions import BadRequest
+from src.core.rate_limit import Attempts
 from src.domain.schemas.user import UserProfile
 from src.domain.services.password import crypt_password, verify_password
 
@@ -36,8 +37,12 @@ class UserService:
                 detail="Password change is not available for OAuth accounts"
             )
 
+        attempts = Attempts("password-change", user_id)
+        await attempts.spend()
         if not verify_password(old_password, doc["password"]):
-            raise Unauthorized(detail="Current password is incorrect")
+            # Not a 401: the session is fine, and the frontend signs out on 401.
+            raise BadRequest(detail="Current password is incorrect")
+        await attempts.succeed()
 
         await self._db.users.update_one(
             {"_id": ObjectId(user_id)},

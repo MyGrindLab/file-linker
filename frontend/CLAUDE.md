@@ -62,7 +62,7 @@ src/
 │   ├── FilesPage.jsx         # File management (see below)
 │   ├── LoginPage.jsx         # Email/password + Google/GitHub OAuth
 │   ├── RegisterPage.jsx      # Registration + email verification code
-│   ├── AuthCallbackPage.jsx  # OAuth redirect handler (?token= → localStorage)
+│   ├── AuthCallbackPage.jsx  # Finishes OAuth: exchanges the login cookie for the JWT
 │   ├── SettingsPage.jsx      # Account info, change password, cancel subscription
 │   ├── UpgradePage.jsx       # Free vs Pro comparison + Stripe checkout
 │   └── MarketingPage.jsx     # Static content page renderer (src/data/marketingPages.js)
@@ -82,7 +82,7 @@ Component tests live next to what they test; only `src/**/*.{test,spec}.{js,jsx}
 ## Auth Flow
 
 1. **Email/password:** form → `POST /auth/login/` or `POST /auth/register/` → receive JWT → `AuthContext.login(token)`
-2. **OAuth:** button → redirect to `{API}/auth/google/` → provider → backend callback → redirect to `/auth/callback?token=...` → `AuthCallbackPage` stores token
+2. **OAuth:** button → redirect to `{API}/auth/google/` → provider → backend callback → redirect to `/auth/callback` with a short-lived HttpOnly cookie → `AuthCallbackPage` trades it for the JWT via `POST /auth/oauth/exchange/`
 3. **JWT storage:** `localStorage` key `token`; decoded on load via `atob(token.split('.')[1])`
 4. **Auth expiry:** checked on mount — expired tokens are cleared automatically
 5. **Refresh:** `AuthContext.refresh()` calls `POST /auth/refresh/` and swaps in the new `access_token`
@@ -116,6 +116,8 @@ Named exports:
 | `loginUser(email, password)` | `POST /auth/login/` |
 | `registerUser(email, password)` | `POST /auth/register/` |
 | `verifyEmail(email, code)` | `POST /auth/verify-email/` |
+| `resendCode(email)` | `POST /auth/resend-code/` |
+| `exchangeOAuthLogin()` | `POST /auth/oauth/exchange/` |
 | `refreshToken()` | `POST /auth/refresh/` |
 | `googleOAuthUrl()` / `githubOAuthUrl()` | `{API}/auth/google/`, `{API}/auth/github/` (URL builders) |
 | `getMe()` | `GET /user/me/` |
@@ -168,7 +170,7 @@ rebuild, not just a restart.
 | `/view/:filename` | `ViewPage` | File preview |
 | `/login` | `LoginPage` | Sign in |
 | `/register` | `RegisterPage` | Sign up + email verification |
-| `/auth/callback` | `AuthCallbackPage` | OAuth token handler |
+| `/auth/callback` | `AuthCallbackPage` | Finishes OAuth sign-in |
 | `/upgrade` | `UpgradePage` | Stripe checkout |
 | `/pricing` | `UpgradePage` | Same page, marketing-facing path |
 | `/files` | `FilesPage` | Manage uploaded files (auth required) |
