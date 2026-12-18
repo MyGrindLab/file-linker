@@ -85,9 +85,11 @@ class Attempts:
         # shared counter and can't lock everybody else out by hammering.
         for key, cap in caps.items():
             async with redis_wrapper.redis.pipeline(transaction=True) as pipe:
+                # Starts the window on the first attempt only. (EXPIRE NX would
+                # read better but needs Redis 7.)
+                pipe.set(key, 0, ex=window, nx=True)
                 pipe.incr(key)
-                pipe.expire(key, window, nx=True)
-                count, _ = await pipe.execute()
+                _, count = await pipe.execute()
             if count > cap:
                 raise TooManyRequests(
                     detail="Too many attempts. Please try again later."
