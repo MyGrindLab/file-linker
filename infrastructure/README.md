@@ -12,30 +12,40 @@ make network
 
 ## Services
 
-### MinIO (S3-compatible object storage)
+### File storage (SeaweedFS, S3-compatible)
 
 ```bash
-cp minio/.env.example minio/.env   # fill in credentials
-make startd_minio                   # start on ports 9000 (API) + 9001 (console)
+cp storage/.env.example storage/.env   # choose logins
+make startd_storage                     # start on port 9000 (S3 API)
 ```
 
-After starting, run the setup script from the repo root to create the user, the private bucket, and the policy. Run it again on an
-existing setup to turn off the anonymous access older versions granted:
+Then create the bucket once, from the repo root:
 
 ```bash
 make setup-storage
 ```
 
-MinIO console: `http://localhost:9001`
+Use the same login in `backend/build/.env`: `STORAGE_PATH=http://storage:9000`, `STORAGE_BUCKET=files`, and
+`STORAGE_USER` / `STORAGE_PASS` from below.
 
-**Environment variables (`minio/.env`):**
+**Environment variables (`storage/.env`):**
 
 | Variable | Description |
 |---|---|
-| `MINIO_ROOT_USER` | Root admin username |
-| `MINIO_ROOT_PASSWORD` | Root admin password |
-| `MINIO_USER` | App service account username |
-| `MINIO_PASSWORD` | App service account password |
+| `STORAGE_ROOT_USER` | Admin username |
+| `STORAGE_ROOT_PASSWORD` | Admin password |
+| `STORAGE_USER` | App username, limited to the `files` bucket |
+| `STORAGE_PASSWORD` | App password |
+
+**Coming from MinIO?** Reuse your old logins (run from the repo root), then start as above:
+
+```bash
+sed 's/^MINIO_/STORAGE_/' infrastructure/minio/.env > infrastructure/storage/.env
+docker compose -p minio down
+```
+
+The backend's old `STORAGE_PATH=http://minio:9000` keeps working. Files uploaded to your local MinIO are not
+copied; they stay in the `minio_minio_data` volume.
 
 ---
 
@@ -80,10 +90,10 @@ network before expecting the target to be healthy.
 ```bash
 make network        # create the linker Docker network
 
-make startd_minio   # start MinIO (detached)
-make down_minio     # stop MinIO
-make downv_minio    # stop MinIO + delete volume
-make logs_minio     # stream MinIO logs
+make startd_storage   # start file storage (detached)
+make down_storage     # stop file storage
+make downv_storage    # stop file storage + delete volume
+make logs_storage     # stream file storage logs
 
 make startd_mongo   # start MongoDB (detached)
 make down_mongo     # stop MongoDB

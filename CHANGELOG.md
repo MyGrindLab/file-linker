@@ -16,6 +16,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - File management section at `/files` for viewing, replacing, password-protecting and deleting your uploaded files ([#3](https://github.com/MyGrindLab/file-linker/pull/3), KAN-2)
 
 ### Changed
+- Local development stores files in SeaweedFS instead of MinIO, which no longer publishes images (KAN-72)
 - Images are only built and deployed after lint, type-check and tests pass, and the root `Makefile` has working targets to start, stop and build each component ([#38](https://github.com/MyGrindLab/file-linker/pull/38), KAN-46, KAN-47)
 
 ### Fixed

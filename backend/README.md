@@ -40,7 +40,7 @@ Swagger UI: `http://localhost:10000/docs`
 |---|---|
 | `DOMAIN` | Backend public URL (used for OAuth redirect URIs and file links) |
 | `FRONTEND_URL` | Frontend URL (OAuth callbacks redirect here) |
-| `STORAGE_PATH` | S3 / MinIO endpoint URL |
+| `STORAGE_PATH` | S3 endpoint URL |
 | `STORAGE_USER` | S3 access key |
 | `STORAGE_PASS` | S3 secret key |
 | `STORAGE_BUCKET` | S3 bucket name |
