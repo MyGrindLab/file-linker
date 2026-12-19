@@ -1,6 +1,10 @@
 services:
   minio:
-    image: minio/minio:latest
+    # MinIO removed its own images from Docker Hub and Quay. Chainguard builds the
+    # same open source server. Pinned by digest, because only `latest` is free.
+    image: cgr.dev/chainguard/minio:latest@sha256:a9e0dbb756a51d4fdbf529f1b8918ef497578517cb964d9a1c57ab7978dacd4a
+    # The old image ran as root, so existing volumes belong to root.
+    user: "0:0"
     container_name: minio
     command: server /data --console-address ":9001"
     ports:
@@ -8,12 +12,25 @@ services:
       - "9001:9001"
     volumes:
       - "minio_data:/data"
-      - ".:/minio"
     env_file:
       - .env
     environment:
       - MINIO_ROOT_USER=${MINIO_ROOT_USER}
       - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+    networks:
+      - linker
+
+  # One-shot: `make setup-storage`. The server image has no `mc` client.
+  setup:
+    image: cgr.dev/chainguard/minio-client:latest-dev@sha256:630579e75353dd901970a740eadc7980492cefd513a1a58841916c6fc9f96e03
+    profiles: ["setup"]
+    depends_on:
+      - minio
+    entrypoint: ["bash", "/minio/setup.sh"]
+    volumes:
+      - ".:/minio:ro"
+    env_file:
+      - .env
     networks:
       - linker
 

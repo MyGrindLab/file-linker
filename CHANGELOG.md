@@ -19,6 +19,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - Images are only built and deployed after lint, type-check and tests pass, and the root `Makefile` has working targets to start, stop and build each component ([#38](https://github.com/MyGrindLab/file-linker/pull/38), KAN-46, KAN-47)
 
 ### Fixed
+- `make up` works on a new computer again: local MinIO now uses Chainguard's image, because MinIO removed its own (KAN-46)
 - Files can no longer be downloaded straight from storage, skipping their password or expiry ([#43](https://github.com/MyGrindLab/file-linker/pull/43), KAN-43)
 - A storage outage is reported as one instead of as "file not found" ([#43](https://github.com/MyGrindLab/file-linker/pull/43), KAN-50)
 - Large uploads and downloads no longer fill the server's memory ([#43](https://github.com/MyGrindLab/file-linker/pull/43), KAN-51)

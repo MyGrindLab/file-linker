@@ -65,7 +65,7 @@ up-infra: network env-infra ## Start MinIO, MongoDB and Redis
 	$(COMPOSE_REDIS) up -d
 
 setup-storage: env-infra ## Create the MinIO user, bucket and policy (once, after the first up-infra)
-	$(COMPOSE_MINIO) exec minio bash /minio/setup.sh
+	$(COMPOSE_MINIO) run --rm setup
 
 up-frontend: network env-frontend ## Start only the frontend and what it depends on
 	$(COMPOSE_FRONTEND) up -d --build
