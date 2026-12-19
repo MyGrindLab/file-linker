@@ -20,4 +20,6 @@ mc anonymous set none minio/files
 
 # Create and attach the policy
 mc admin policy create minio user-policy /minio/policy.json
-mc admin policy attach minio user-policy --user "${MINIO_USER}"
+# Some `mc` versions fail if it is already attached: only accept that case.
+mc admin policy attach minio user-policy --user "${MINIO_USER}" ||
+  mc admin user info minio "${MINIO_USER}" | grep -w user-policy
