@@ -4,6 +4,7 @@ services:
     # same open source server. Pinned by digest, because only `latest` is free.
     image: cgr.dev/chainguard/minio:latest@sha256:a9e0dbb756a51d4fdbf529f1b8918ef497578517cb964d9a1c57ab7978dacd4a
     # The old image ran as root, so existing volumes belong to root.
+    # Local development only.
     user: "0:0"
     container_name: minio
     command: server /data --console-address ":9001"
