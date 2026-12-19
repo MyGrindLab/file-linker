@@ -3,28 +3,27 @@
 network:
 	docker network create linker
 
-# ------------------------ Minio ------------------------
+# ------------------------ File storage (SeaweedFS) ------------------------
 
-MINIO_COMPOSE_F := -f minio/docker-compose.yml
-MINIO_ENV_F := --env-file minio/.env
+STORAGE_COMPOSE_F := -f storage/docker-compose.yml
 
-start_minio:
-	docker compose -p minio ${MINIO_ENV_F} ${MINIO_COMPOSE_F} up
+start_storage:
+	docker compose -p storage ${STORAGE_COMPOSE_F} up
 
-startb_minio:
-	docker compose -p minio ${MINIO_ENV_F} ${MINIO_COMPOSE_F} up --build
+startb_storage:
+	docker compose -p storage ${STORAGE_COMPOSE_F} up --build
 
-startd_minio:
-	docker compose -p minio ${MINIO_ENV_F} ${MINIO_COMPOSE_F} up -d
+startd_storage:
+	docker compose -p storage ${STORAGE_COMPOSE_F} up -d
 
-down_minio:
-	docker compose -p minio down
+down_storage:
+	docker compose -p storage down
 
-downv_minio:
-	docker compose -p minio down -v
+downv_storage:
+	docker compose -p storage down -v
 
-logs_minio:
-	docker compose -p minio logs
+logs_storage:
+	docker compose -p storage logs
 
 # ------------------------ MongoDB ------------------------
 

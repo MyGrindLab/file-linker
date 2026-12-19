@@ -25,7 +25,7 @@ FRONTEND_CHECK_BUILD := docker build -f frontend/build/Dockerfile -t $(FRONTEND_
 # Project names match infrastructure/Makefile and backend/Makefile, so both
 # entry points manage the same containers.
 NETWORK              := linker
-COMPOSE_MINIO        := docker compose -p minio --env-file infrastructure/minio/.env -f infrastructure/minio/docker-compose.yml
+COMPOSE_STORAGE      := docker compose -p storage -f infrastructure/storage/docker-compose.yml
 COMPOSE_MONGO        := docker compose -p mongodb --env-file infrastructure/mongodb/.env -f infrastructure/mongodb/docker-compose.yml
 COMPOSE_REDIS        := docker compose -p redis -f infrastructure/redis/docker-compose.yml
 COMPOSE_BACKEND      := docker compose -p linker -f backend/build/docker-compose.yml
@@ -43,7 +43,7 @@ FRONTEND_LINT        := npm run lint
 FRONTEND_URL         := http://localhost:13000
 
 # Every compose project in the stack, in start order.
-PROJECTS             := minio mongodb redis linker $(FRONTEND_PROJECT)
+PROJECTS             := storage mongodb redis linker $(FRONTEND_PROJECT)
 
 .DEFAULT_GOAL := help
 .PHONY: help up up-infra up-frontend up-backend setup-storage down restart ps logs \
@@ -59,13 +59,13 @@ help: ## Show available targets
 
 up: up-backend up-frontend ## Start the full stack (detached)
 
-up-infra: network env-infra ## Start MinIO, MongoDB and Redis
-	$(COMPOSE_MINIO) up -d
+up-infra: network env-infra ## Start file storage, MongoDB and Redis
+	$(COMPOSE_STORAGE) up -d
 	$(COMPOSE_MONGO) up -d
 	$(COMPOSE_REDIS) up -d
 
-setup-storage: env-infra ## Create the MinIO user, bucket and policy (once, after the first up-infra)
-	$(COMPOSE_MINIO) run --rm setup
+setup-storage: env-infra ## Create the storage bucket (once, after the first up-infra)
+	$(COMPOSE_STORAGE) exec storage sh /storage/setup.sh
 
 up-frontend: network env-frontend ## Start only the frontend and what it depends on
 	$(COMPOSE_FRONTEND) up -d --build
@@ -168,7 +168,7 @@ network:
 
 # Compose reports a missing env_file cryptically; say what to do instead.
 env-infra:
-	@for d in infrastructure/minio infrastructure/mongodb; do $(call need_env,$$d); done
+	@for d in infrastructure/storage infrastructure/mongodb; do $(call need_env,$$d); done
 
 env-backend:
 	@$(call need_env,backend/build)

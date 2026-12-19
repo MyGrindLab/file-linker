@@ -1,0 +1,28 @@
+services:
+  storage:
+    image: chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
+    container_name: storage
+    entrypoint: ["sh", "/storage/start.sh"]
+    ports:
+      - "9000:9000"
+    volumes:
+      - "storage_data:/data"
+      - ".:/storage:ro"
+    env_file:
+      - .env
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks:
+      linker:
+        # Backend .env files from before SeaweedFS point to http://minio:9000.
+        aliases: ["minio"]
+
+volumes:
+  storage_data:
+
+networks:
+  linker:
+    external: true
