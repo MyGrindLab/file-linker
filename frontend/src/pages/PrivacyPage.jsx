@@ -64,7 +64,11 @@ export default function PrivacyPage() {
         {ABUSE_EMAIL ? (
           <>email <a href={`mailto:${ABUSE_EMAIL}`}>{ABUSE_EMAIL}</a></>
         ) : (
-          <>contact us from the email address on your account</>
+          <>
+            open the <strong>Report this file</strong> form on one of your files, choose
+            {' '}&ldquo;Something else&rdquo;, describe your request and leave the email address
+            on your account so we can reply
+          </>
         )}
         . Some records may be kept for the periods above where we need them to prevent
         abuse or meet a legal obligation.
