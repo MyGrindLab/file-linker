@@ -39,6 +39,11 @@ class FileTooLarge(BaseHTTPException):
     detail: str = "File Too Large"
 
 
+class PreconditionRequired(BaseHTTPException):
+    status_code: int = status.HTTP_428_PRECONDITION_REQUIRED
+    detail: str = "Precondition Required"
+
+
 class TooManyRequests(BaseHTTPException):
     status_code: int = status.HTTP_429_TOO_MANY_REQUESTS
     detail: str = "Too Many Requests"

@@ -9,6 +9,7 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from tests.manage.conftest import AuthedClient
 
+from src.core.legal import TERMS_VERSION
 from src.core.settings import settings
 
 UploadFn = Callable[..., Awaitable[str]]
@@ -40,7 +41,9 @@ async def test_size_limit_per_tier(
 ) -> None:
     async def status(size: int) -> int:
         response = await tier_clients[tier].post(
-            "/api/file/upload/", files={"file": ("a.txt", b"x" * size, "text/plain")}
+            "/api/file/upload/",
+            files={"file": ("a.txt", b"x" * size, "text/plain")},
+            data={"terms_version": TERMS_VERSION},
         )
         return response.status_code
 

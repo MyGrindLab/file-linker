@@ -4,9 +4,14 @@ import { MemoryRouter } from 'react-router-dom';
 import ReplaceFileDialog from './ReplaceFileDialog';
 import { replaceFileContent } from '../../services/api';
 
-vi.mock('../../services/api', () => ({
-  replaceFileContent: vi.fn(),
-}));
+// The account is already on the current terms version, so no checkbox here.
+vi.mock('../../services/api', async () => {
+  const { TERMS_VERSION } = await import('../../data/legal');
+  return {
+    replaceFileContent: vi.fn(),
+    getMe: vi.fn(async () => new Response(JSON.stringify({ terms_version: TERMS_VERSION }))),
+  };
+});
 
 vi.mock('../../context/AuthContext', () => ({
   useAuth: () => ({ user: { is_paid: false } }),

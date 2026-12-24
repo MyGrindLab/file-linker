@@ -7,6 +7,8 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 ## [Unreleased]
 
 ### Added
+- Terms of Service and Privacy Policy pages; uploading and registering now require accepting the Terms, and each upload is recorded with who sent it (KAN-74)
+- "Report this file" on every shared file page, for illegal, sexual or harmful content (KAN-74)
 - Upload audio, Office documents, archives, more image and video types, and text and code files; audio plays in the viewer, and executables and scripts are still refused ([#50](https://github.com/MyGrindLab/file-linker/pull/50), KAN-73)
 - Downloads can be resumed and seeked (HTTP range requests) ([#43](https://github.com/MyGrindLab/file-linker/pull/43), KAN-51)
 - CI runs backend (ruff, pytest via uv) and frontend (Vitest, build) checks on every push to a pull request, Dependabot's included; first frontend tests

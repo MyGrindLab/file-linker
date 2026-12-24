@@ -12,6 +12,7 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from tests.auth.conftest import PASSWORD
 
+from src.core.legal import TERMS_VERSION
 from src.core.settings import settings
 
 VICTIM = "victim@example.com"
@@ -19,9 +20,7 @@ SignUp = Callable[[str], Awaitable[str]]
 
 
 @pytest.fixture
-def provider(
-    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
-) -> dict[str, Any]:
+def provider(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """Canned provider API replies by URL path; tests fill them in."""
     replies: dict[str, Any] = {
         "/token": {"access_token": "t"},
@@ -165,7 +164,9 @@ async def test_claiming_an_unverified_registration_drops_its_password(
 ) -> None:
     """Someone registers the victim's address and waits for them to verify it."""
     body = {"email": VICTIM, "password": PASSWORD}
-    await client.post("/api/auth/register/", json=body)
+    await client.post(
+        "/api/auth/register/", json={**body, "terms_version": TERMS_VERSION}
+    )
     _google(provider, "g1", VICTIM, verified=True)
 
     await _sign_in(client, "google")

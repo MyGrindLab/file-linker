@@ -57,8 +57,12 @@ jobs:
         # VITE_API_BASE_URL is baked in at build time (Vite inlines env vars into
         # the bundle). /api is correct because the ingress serves the SPA and the
         # API from one origin — see apps/file-linker/ingress.yaml in MyGrindLab/argo-cd.
+        # VITE_ABUSE_EMAIL comes from the ABUSE_EMAIL repository variable
+        # (Settings > Secrets and variables > Actions > Variables). It is public
+        # (shown on the Terms page), so a variable, not a secret.
         build-args: |
           VITE_API_BASE_URL=/api
+          VITE_ABUSE_EMAIL=${{ vars.ABUSE_EMAIL }}
         tags: |
           ghcr.io/mygrindlab/file-linker-frontend:${{ github.sha }}
           ghcr.io/mygrindlab/file-linker-frontend:latest

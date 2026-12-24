@@ -3,7 +3,9 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import Seo from '../components/Seo';
 import { useAuth } from '../context/AuthContext';
+import TermsCheckbox, { TermsNotice } from '../components/TermsCheckbox';
 import { registerUser, resendCode, verifyEmail, googleOAuthUrl, githubOAuthUrl } from '../services/api';
+import { TERMS_VERSION } from '../data/legal';
 
 export default function RegisterPage() {
   const { login } = useAuth();
@@ -16,6 +18,7 @@ export default function RegisterPage() {
   const [email, setEmail] = useState(pendingEmail);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [agreed, setAgreed] = useState(false);
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -29,9 +32,13 @@ export default function RegisterPage() {
       setError('Passwords do not match');
       return;
     }
+    if (!agreed) {
+      setError('Please accept the Terms of Service to create an account.');
+      return;
+    }
     setLoading(true);
     try {
-      const res = await registerUser(email, password);
+      const res = await registerUser(email, password, TERMS_VERSION);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || data.detail || 'Registration failed');
       setStep('verify');
@@ -98,6 +105,9 @@ export default function RegisterPage() {
                 GitHub
               </OAuthBtn>
             </OAuthRow>
+            <OAuthNotice>
+              <TermsNotice prefix="By continuing with Google or GitHub" />
+            </OAuthNotice>
             <Divider><span>or</span></Divider>
             <form onSubmit={handleRegister}>
               <Field>
@@ -130,8 +140,11 @@ export default function RegisterPage() {
                   required
                 />
               </Field>
+              <Field>
+                <TermsCheckbox variant="account" checked={agreed} onChange={setAgreed} required />
+              </Field>
               {error && <ErrorMsg>{error}</ErrorMsg>}
-              <SubmitBtn type="submit" disabled={loading}>
+              <SubmitBtn type="submit" disabled={loading || !agreed}>
                 {loading ? 'Creating account…' : 'Create account'}
               </SubmitBtn>
             </form>
@@ -301,6 +314,11 @@ const OAuthBtn = styled.a`
   text-decoration: none;
   transition: background 0.15s, border-color 0.15s;
   &:hover { background: #f5f5f5; border-color: #ccc; }
+`;
+
+const OAuthNotice = styled.div`
+  margin-top: 10px;
+  text-align: center;
 `;
 
 const Divider = styled.div`

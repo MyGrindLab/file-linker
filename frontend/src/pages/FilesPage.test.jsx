@@ -9,6 +9,7 @@ vi.mock('../services/api', () => ({
   listMyFiles: vi.fn(),
   deleteFile: vi.fn(),
   replaceFileContent: vi.fn(),
+  getMe: vi.fn(),
   setFilePassword: vi.fn(),
   removeFilePassword: vi.fn(),
 }));

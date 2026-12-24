@@ -28,10 +28,20 @@ async function apiFetch(path, options = {}) {
   return res;
 }
 
-export async function uploadFile(file, password = '') {
+/**
+ * POST /file/upload/
+ * 200 -> { value: link } · 428 -> terms not accepted (missing or stale `terms_version`)
+ *
+ * @param {File|Blob} file
+ * @param {string} [password]
+ * @param {string} [termsVersion]  accepted TERMS_VERSION; omitted when the account already has it
+ * @returns {Promise<Response|undefined>}
+ */
+export async function uploadFile(file, password = '', termsVersion = undefined) {
   const formData = new FormData();
   formData.append('file', file);
   if (password) formData.append('password', password);
+  if (termsVersion) formData.append('terms_version', termsVersion);
   return apiFetch('/file/upload/', { method: 'POST', body: formData });
 }
 
@@ -50,11 +60,20 @@ export async function loginUser(email, password) {
   });
 }
 
-export async function registerUser(email, password) {
+/**
+ * POST /auth/register/ — 428 when `terms_version` is not the current TERMS_VERSION.
+ *
+ * @param {string} email
+ * @param {string} password
+ * @param {string} [termsVersion]
+ */
+export async function registerUser(email, password, termsVersion = undefined) {
+  const body = { email, password };
+  if (termsVersion) body.terms_version = termsVersion;
   return fetch(`${BASE}/auth/register/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify(body),
   });
 }
 
@@ -95,6 +114,18 @@ export async function refreshToken() {
   return apiFetch('/auth/refresh/', { method: 'POST' });
 }
 
+/**
+ * @typedef {Object} UserProfile
+ * @property {string} email
+ * @property {boolean} is_paid
+ * @property {string|null} terms_version     version the account accepted, null if never
+ * @property {string|null} terms_accepted_at ISO 8601
+ */
+
+/**
+ * GET /user/me/ -> UserProfile
+ * @returns {Promise<Response|undefined>}
+ */
 export async function getMe() {
   return apiFetch('/user/me/');
 }
@@ -145,17 +176,19 @@ export async function listMyFiles(limit = 20, offset = 0, { signal } = {}) {
 
 /**
  * PUT /file/{short_id}/content/ — swap the stored bytes, keep the short id/link.
- * 200 -> FileInfo
+ * 200 -> FileInfo · 428 -> terms not accepted (same rule as uploadFile)
  *
  * Content-Type is intentionally omitted so the browser sets the multipart boundary.
  *
  * @param {string} shortId
  * @param {File|Blob} file
+ * @param {string} [termsVersion]  accepted TERMS_VERSION; omitted when the account already has it
  * @returns {Promise<Response|undefined>}
  */
-export async function replaceFileContent(shortId, file) {
+export async function replaceFileContent(shortId, file, termsVersion = undefined) {
   const formData = new FormData();
   formData.append('file', file);
+  if (termsVersion) formData.append('terms_version', termsVersion);
   return apiFetch(`/file/${encodeURIComponent(shortId)}/content/`, {
     method: 'PUT',
     body: formData,
@@ -198,4 +231,37 @@ export async function removeFilePassword(shortId) {
  */
 export async function deleteFile(shortId) {
   return apiFetch(`/file/${encodeURIComponent(shortId)}/`, { method: 'DELETE' });
+}
+
+/**
+ * @typedef {'illegal'|'sexual'|'csam'|'malware'|'copyright'|'other'} ReportReason
+ *
+ * @typedef {Object} FileReport
+ * @property {ReportReason} reason
+ * @property {string} [details]         max 2000 chars
+ * @property {string} [reporter_email]
+ */
+
+/**
+ * POST /file/{short_id}/report/ — report abuse. No auth, never needs the file password.
+ * 202 -> { detail: "Report received" } · 404 unknown link · 422 invalid body · 429 rate limited
+ *
+ * Empty optional fields are dropped: the backend validates `reporter_email` as an
+ * email, so an empty string would be a 422.
+ *
+ * @param {string} shortId
+ * @param {FileReport} report
+ * @returns {Promise<Response|undefined>}
+ */
+export async function reportFile(shortId, { reason, details, reporter_email } = {}) {
+  const body = { reason };
+  const trimmedDetails = details?.trim();
+  const trimmedEmail = reporter_email?.trim();
+  if (trimmedDetails) body.details = trimmedDetails;
+  if (trimmedEmail) body.reporter_email = trimmedEmail;
+  return apiFetch(`/file/${encodeURIComponent(shortId)}/report/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
 }

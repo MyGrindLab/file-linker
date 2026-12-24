@@ -23,6 +23,8 @@ class UserService:
             is_paid=doc["is_paid"],
             oauth_provider=doc.get("oauth_provider"),
             created_at=doc["created_at"],
+            terms_version=doc.get("terms_version"),
+            terms_accepted_at=doc.get("terms_accepted_at"),
         )
 
     async def change_password(

@@ -3,7 +3,8 @@
 # Contract (`devops` owns this file):
 #   - Every target executes inside a container. No host toolchain, ever.
 #   - Keep the target names below: the agents, the skills, and CI depend on them.
-#   - `make check` is exactly the gate CI runs (.github/workflows/ci.yml), and the
+#   - `make check` is exactly the gate CI runs (.github/workflows/ci.yml, one job
+#     per piece: lint+test per component, plus check-terms-version), and the
 #     deploy workflows don't build an image until it passes.
 #   - Each component stays independently runnable (`up-frontend`, `up-backend`).
 #   - Each component owns its compose files; this file drives them, and they meet
@@ -20,6 +21,8 @@ BACKEND_TEST_IMAGE   := file-linker-backend:test
 FRONTEND_CHECK_IMAGE := file-linker-frontend:check
 BACKEND_TEST_BUILD   := docker build -f backend/build/Dockerfile --target test -t $(BACKEND_TEST_IMAGE) backend
 FRONTEND_CHECK_BUILD := docker build -f frontend/build/Dockerfile -t $(FRONTEND_CHECK_IMAGE) frontend
+# Cross-component checks: a bare shell over the repo, mounted read-only.
+RUN_REPO_SH          := docker run --rm -v "$(CURDIR):/repo:ro" -w /repo alpine:3 sh
 
 ## --- infrastructure + backend ---------------------------------------------
 # Project names match infrastructure/Makefile and backend/Makefile, so both
@@ -48,12 +51,12 @@ PROJECTS             := storage mongodb redis linker $(FRONTEND_PROJECT)
 .DEFAULT_GOAL := help
 .PHONY: help up up-infra up-frontend up-backend setup-storage down restart ps logs \
         build rebuild sh-frontend sh-backend test test-frontend test-backend e2e \
-        lint lint-frontend lint-backend fmt check migrate clean network \
+        lint lint-frontend lint-backend fmt check check-terms-version migrate clean network \
         env-infra env-backend env-frontend
 
 help: ## Show available targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) \
-	  | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
+	  | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
 ## --- run ---------------------------------------------------------------
 
@@ -149,7 +152,10 @@ fmt: ## Format the backend in place with ruff (the frontend has no formatter)
 	  -v "$(CURDIR)/backend/tests:/app/tests" \
 	  $(BACKEND_TEST_IMAGE) sh -c ".venv/bin/ruff check --fix src tests main.py && .venv/bin/ruff format src tests main.py"
 
-check: lint test ## Full pre-PR gate — must be green before a PR is opened
+check-terms-version: ## Fail if backend and frontend TERMS_VERSION differ
+	@$(RUN_REPO_SH) infrastructure/scripts/check-terms-version.sh
+
+check: lint test check-terms-version ## Full pre-PR gate — must be green before a PR is opened
 
 ## --- data --------------------------------------------------------------
 

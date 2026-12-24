@@ -18,3 +18,12 @@ class FileDownload:
     content_type: str
     as_attachment: bool
     stored: StoredFile
+
+
+@dataclass(frozen=True)
+class Uploader:
+    """Who sent an upload, for the abuse record. Never goes into a response."""
+
+    ip: str
+    user_agent: str
+    terms_version: str | None  # what the form said; None if the field was absent

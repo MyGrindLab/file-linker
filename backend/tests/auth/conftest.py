@@ -19,6 +19,7 @@ from motor.motor_asyncio import AsyncIOMotorDatabase  # noqa: E402
 
 from main import app  # noqa: E402
 
+from src.core.legal import TERMS_VERSION  # noqa: E402
 from src.core.settings import settings  # noqa: E402
 from src.domain.schemas.email import EmailMessage  # noqa: E402
 from src.infrastructure.cache.redis import redis_wrapper  # noqa: E402
@@ -79,7 +80,7 @@ def sign_up(
     """Register and verify an account, return its JWT."""
 
     async def _sign_up(email: str) -> str:
-        body = {"email": email, "password": PASSWORD}
+        body = {"email": email, "password": PASSWORD, "terms_version": TERMS_VERSION}
         response = await client.post("/api/auth/register/", json=body)
         assert response.status_code == 202, response.text
         response = await client.post(

@@ -3,7 +3,10 @@ import { Link } from 'react-router-dom';
 import styled from 'styled-components';
 import { useAuth } from '../context/AuthContext';
 import { uploadFile } from '../services/api';
+import { readApiError } from '../utils/apiError';
 import { ACCEPT, isAllowedFile } from '../utils/fileTypes';
+import useTermsAcceptance from '../hooks/useTermsAcceptance';
+import TermsCheckbox, { TermsNotice } from './TermsCheckbox';
 
 const UNSUPPORTED_TYPE = "This file type isn't supported.";
 
@@ -35,6 +38,8 @@ const FileUploader = () => {
   const [error, setError] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef(null);
+  // One acceptance shared by both upload methods.
+  const terms = useTermsAcceptance(user);
 
   const maxSizeBytes = user?.is_paid ? MAX_SIZES.paid : MAX_SIZES.free;
 
@@ -109,15 +114,23 @@ const FileUploader = () => {
       return;
     }
 
+    if (!terms.canSubmit) {
+      setError('Please accept the Terms of Service to upload.');
+      return;
+    }
+
     setIsUploading(true);
     setError(null);
     try {
-      const response = await uploadFile(file, password);
+      const response = await uploadFile(file, password, terms.termsVersion);
+      // apiFetch swallowed a 401: the token is cleared and the page is reloading.
+      if (!response) return;
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || errorData.detail || 'Upload failed');
+        if (response.status === 428) terms.markRequired();
+        throw new Error(await readApiError(response, 'Upload failed'));
       }
       const result = await response.json();
+      terms.markAccepted();
       if (!user) localStorage.setItem(ANON_RATE_LIMIT_KEY, String(Date.now()));
       if (isPasteMethod) {
         setPasteMethodResult({ link: result.value });
@@ -142,6 +155,18 @@ const FileUploader = () => {
         {maxLabel}
         {!user && <> · <AuthLink to="/login">Login for larger limits</AuthLink></>}
       </TierHint>
+
+      <TermsBox>
+        {terms.showCheckbox ? (
+          <TermsCheckbox
+            checked={terms.checked}
+            onChange={terms.setChecked}
+            disabled={isUploading}
+          />
+        ) : (
+          <TermsNotice />
+        )}
+      </TermsBox>
 
       <UploadSection>
         <MethodContainer>
@@ -196,7 +221,7 @@ const FileUploader = () => {
           )}
           <Button
             onClick={() => doUpload(selectedFile, false)}
-            disabled={!selectedFile || isUploading}
+            disabled={!selectedFile || isUploading || !terms.canSubmit}
           >
             {isUploading ? 'Uploading…' : 'Upload'}
           </Button>
@@ -236,7 +261,7 @@ const FileUploader = () => {
           )}
           <Button
             onClick={() => doUpload(pastedFile, true)}
-            disabled={!pastedFile || isUploading}
+            disabled={!pastedFile || isUploading || !terms.canSubmit}
           >
             {isUploading ? 'Uploading…' : 'Upload'}
           </Button>
@@ -273,6 +298,10 @@ const AuthLink = styled(Link)`
   text-decoration: none;
   font-weight: 500;
   &:hover { text-decoration: underline; }
+`;
+
+const TermsBox = styled.div`
+  margin: 0 0 20px;
 `;
 
 const UploadSection = styled.div`

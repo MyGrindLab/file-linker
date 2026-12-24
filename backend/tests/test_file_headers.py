@@ -5,6 +5,7 @@ import pytest
 
 from tests.conftest import FakeDB, FakeStorage
 
+from src.core.legal import TERMS_VERSION
 from src.domain.services.file import FileService
 from src.domain.services.password import crypt_password
 
@@ -12,7 +13,11 @@ PAYLOAD = b"<script>alert(document.domain)</script>"
 
 
 async def _upload(client: httpx.AsyncClient, name: str, body: bytes, mime: str) -> str:
-    resp = await client.post("/api/file/upload/", files={"file": (name, body, mime)})
+    resp = await client.post(
+        "/api/file/upload/",
+        files={"file": (name, body, mime)},
+        data={"terms_version": TERMS_VERSION},
+    )
     assert resp.status_code == 200, resp.text
     return str(resp.json()["value"]).rsplit("/view/", 1)[1]
 

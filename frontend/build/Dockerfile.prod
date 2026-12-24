@@ -3,6 +3,10 @@ FROM node:24-alpine AS builder
 
 ARG VITE_API_BASE_URL=/api
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+# Abuse-report contact shown on the Terms page. Empty by default: CI passes the
+# real one from the ABUSE_EMAIL repository variable. Never hard-code it here.
+ARG VITE_ABUSE_EMAIL=
+ENV VITE_ABUSE_EMAIL=$VITE_ABUSE_EMAIL
 
 WORKDIR /app
 

@@ -42,7 +42,8 @@ src/
 ├── services/
 │   └── api.js                # Fetch wrapper with auto Authorization header
 ├── hooks/
-│   └── useMyFiles.js         # "My files" list: paging, fetch lifecycle, optimistic row edits
+│   ├── useMyFiles.js         # "My files" list: paging, fetch lifecycle, optimistic row edits
+│   └── useTermsAcceptance.js # Terms checkbox state for upload surfaces (see "Terms of Service")
 ├── components/
 │   ├── Navbar.jsx            # Sticky top nav — auth state, upgrade link, My files, Settings
 │   ├── FileUploader.jsx      # Upload via file picker, drag & drop, or clipboard paste
@@ -50,6 +51,10 @@ src/
 │   ├── Modal.jsx             # Generic accessible dialog (portal, focus trap, Esc, aria-*)
 │   ├── Toast.jsx             # Transient messages, fed by utils/toast
 │   ├── Seo.jsx               # Imperative <head> tags (title, description, og:, canonical)
+│   ├── SiteFooter.jsx        # Site-wide footer: Terms, Privacy, abuse email (if set)
+│   ├── TermsCheckbox.jsx     # Required "I agree" checkbox + TermsNotice one-liner
+│   ├── LegalLayout.jsx       # Shell for /terms and /privacy ("Last updated", AbuseContact)
+│   ├── ReportFileDialog.jsx  # "Report this file" form (reason, details, optional email)
 │   └── files/                # /files page building blocks
 │       ├── FileCard.jsx          # One file row: meta, copy link, action buttons
 │       ├── Pagination.jsx        # Prev / "Page N of M" / Next; renders nothing on one page
@@ -65,6 +70,8 @@ src/
 │   ├── AuthCallbackPage.jsx  # Finishes OAuth: exchanges the login cookie for the JWT
 │   ├── SettingsPage.jsx      # Account info, change password, cancel subscription
 │   ├── UpgradePage.jsx       # Free vs Pro comparison + Stripe checkout
+│   ├── TermsPage.jsx         # Terms of Service (starter text, needs lawyer review)
+│   ├── PrivacyPage.jsx       # Privacy Policy (starter text, needs lawyer review)
 │   └── MarketingPage.jsx     # Static content page renderer (src/data/marketingPages.js)
 ├── utils/
 │   ├── apiError.js           # Response → always-safe message (FastAPI detail shapes)
@@ -73,7 +80,8 @@ src/
 │   ├── staleChunks.js        # Reload once when a deploy removed a lazy page chunk
 │   └── toast.js              # subscribeToToasts / emitToast pub-sub
 ├── data/
-│   └── marketingPages.js     # Marketing page definitions
+│   ├── marketingPages.js     # Marketing page definitions
+│   └── legal.js              # TERMS_VERSION (must match backend core/legal.py), ABUSE_EMAIL
 └── __tests__/
     └── toolchain.smoke.test.jsx  # Harness smoke test — owned by the test setup
 ```
@@ -108,14 +116,15 @@ Named exports:
 
 | Export | Endpoint |
 |---|---|
-| `uploadFile(file, password?)` | `POST /file/upload/` |
+| `uploadFile(file, password?, termsVersion?)` | `POST /file/upload/` |
 | `listMyFiles(limit?, offset?, { signal }?)` | `GET /file/my/` |
-| `replaceFileContent(shortId, file)` | `PUT /file/{short_id}/content/` |
+| `replaceFileContent(shortId, file, termsVersion?)` | `PUT /file/{short_id}/content/` |
 | `setFilePassword(shortId, password)` | `PUT /file/{short_id}/password/` |
 | `removeFilePassword(shortId)` | `DELETE /file/{short_id}/password/` |
 | `deleteFile(shortId)` | `DELETE /file/{short_id}/` |
+| `reportFile(shortId, { reason, details?, reporter_email? })` | `POST /file/{short_id}/report/` |
 | `loginUser(email, password)` | `POST /auth/login/` |
-| `registerUser(email, password)` | `POST /auth/register/` |
+| `registerUser(email, password, termsVersion?)` | `POST /auth/register/` |
 | `verifyEmail(email, code)` | `POST /auth/verify-email/` |
 | `resendCode(email)` | `POST /auth/resend-code/` |
 | `exchangeOAuthLogin()` | `POST /auth/oauth/exchange/` |
@@ -158,6 +167,7 @@ Copy `build/.env.example` to `build/.env`:
 | Variable | Description |
 |---|---|
 | `VITE_API_BASE_URL` | Backend base URL (e.g. `http://localhost:10000`) |
+| `VITE_ABUSE_EMAIL` | Optional abuse/copyright contact shown in the footer and legal pages. Empty → the pages point to the in-app Report button; never hard-code a fallback address |
 
 Read in code as `import.meta.env.VITE_API_BASE_URL`. Vite only exposes variables
 prefixed `VITE_`, and it inlines them **at build time** — changing it requires a
@@ -176,6 +186,24 @@ rebuild, not just a restart.
 | `/pricing` | `UpgradePage` | Same page, marketing-facing path |
 | `/files` | `FilesPage` | Manage uploaded files (auth required) |
 | `/settings` | `SettingsPage` | Account settings (auth required) |
+| `/terms` | `TermsPage` | Terms of Service (indexable) |
+| `/privacy` | `PrivacyPage` | Privacy Policy (indexable) |
+
+## Terms of Service & abuse reports
+
+- `TERMS_VERSION` in `src/data/legal.js` must equal the backend's
+  `core/legal.py` (`make check-terms-version`). Bumping it re-prompts everyone.
+- Upload and replace send `terms_version`; the backend answers **428** when
+  acceptance is missing or stale. `useTermsAcceptance(user)` owns the rule:
+  anonymous → checkbox until one successful ticked upload, then
+  `localStorage.terms_accepted_version` and only a `TermsNotice` line (the field is
+  still sent every time); signed in → `GET /user/me/` once, no checkbox and no field
+  when `terms_version` is current. A 428 clears the stored key and forces the
+  checkbox back. One checkbox is shared by the file and paste paths.
+- Register requires the checkbox and sends `terms_version`; OAuth buttons show a
+  notice only (the first upload records acceptance).
+- `ViewPage` renders "Report this file" outside `FileViewer`, so it works for
+  expired, deleted and password-protected links too.
 
 ## Loading speed
 

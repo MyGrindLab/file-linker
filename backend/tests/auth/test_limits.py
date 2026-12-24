@@ -10,6 +10,7 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from main import app
 from tests.auth.conftest import PASSWORD
 
+from src.core.legal import TERMS_VERSION
 from src.core.rate_limit import Attempts
 from src.core.settings import settings
 from src.domain.services.password import crypt_password
@@ -80,7 +81,9 @@ async def test_verification_code_guesses_lock_out(
     client: AsyncClient, sent_codes: list[int]
 ) -> None:
     body = {"email": EMAIL, "password": PASSWORD}
-    await client.post("/api/auth/register/", json=body)
+    await client.post(
+        "/api/auth/register/", json={**body, "terms_version": TERMS_VERSION}
+    )
 
     async def verify(code: int) -> int:
         response = await client.post(
@@ -96,7 +99,9 @@ async def test_code_guesses_from_elsewhere_do_not_lock_the_owner_out(
     client: AsyncClient, sent_codes: list[int]
 ) -> None:
     body = {"email": EMAIL, "password": PASSWORD}
-    await client.post("/api/auth/register/", json=body)
+    await client.post(
+        "/api/auth/register/", json={**body, "terms_version": TERMS_VERSION}
+    )
     async with _from_ip("6.6.6.6") as attacker, _from_ip("7.7.7.7") as owner:
         for _ in range(15):
             await attacker.post(
@@ -155,7 +160,7 @@ async def test_file_password_guesses_lock_out(
     [
         ("login", {"password": "x"}, 20),
         ("verify-email", {"code": 1}, 20),
-        ("register", {"password": PASSWORD}, 10),
+        ("register", {"password": PASSWORD, "terms_version": TERMS_VERSION}, 10),
         ("resend-code", {}, 3),
     ],
 )

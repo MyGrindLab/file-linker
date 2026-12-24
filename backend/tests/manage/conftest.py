@@ -37,6 +37,7 @@ from tests.storage_fakes import stored_file  # noqa: E402
 
 import src.domain.services.file as file_service_module  # noqa: E402
 from src.core.exceptions import FileNotFound  # noqa: E402
+from src.core.legal import TERMS_VERSION  # noqa: E402
 from src.core.security import create_access_token  # noqa: E402
 from src.domain.dataclasses.file import StoredFile  # noqa: E402
 from src.infrastructure.database.mongo import get_db  # noqa: E402
@@ -129,6 +130,7 @@ async def _create_user(
             "oauth_id": None,
             "is_paid": is_paid,
             "stripe_customer_id": None,
+            "terms_version": TERMS_VERSION,
         }
     )
     user_id = str(result.inserted_id)
@@ -190,7 +192,9 @@ async def _upload(
     password: str | None = None,
 ) -> str:
     files = {"file": (filename, content, content_type)}
-    data = {"password": password} if password is not None else {}
+    data = {"terms_version": TERMS_VERSION}
+    if password is not None:
+        data["password"] = password
     response = await client.post("/api/file/upload/", files=files, data=data)
     response.raise_for_status()
     link: str = response.json()["value"]

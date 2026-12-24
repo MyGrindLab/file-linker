@@ -2,8 +2,9 @@ import logging
 import re
 import uuid as uuid_lib
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
+from bson import ObjectId
 from fastapi import UploadFile
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
@@ -15,11 +16,13 @@ from src.core.exceptions import (
     Gone,
     Locked,
     NotFound,
+    PreconditionRequired,
     Unauthorized,
 )
+from src.core.legal import AUDIT_RETENTION_DAYS, TERMS_VERSION
 from src.core.rate_limit import Attempts
 from src.core.settings import settings
-from src.domain.dataclasses.file import FileDownload
+from src.domain.dataclasses.file import FileDownload, Uploader
 from src.domain.schemas.file import FileInfo, FileList
 from src.domain.schemas.link import Link
 from src.domain.schemas.user import User
@@ -47,6 +50,19 @@ def _uuid_to_base62(uid: uuid_lib.UUID) -> str:
 def _new_storage_key(extension: str) -> str:
     """Random, and unrelated to the public short_id, which must not reveal it."""
     return f"{uuid_lib.uuid4()}.{extension}"
+
+
+def _audit_purge_at(expires_at: datetime | None) -> datetime | None:
+    """When an upload record may go: AUDIT_RETENTION_DAYS after its file does.
+
+    None for permanent files; delete/replace set it then (see _retire_audit).
+    """
+    if expires_at is None:
+        return None
+    return expires_at + timedelta(days=AUDIT_RETENTION_DAYS)
+
+
+_CONSENT_REQUIRED = "Please accept the Terms of Service to upload."
 
 
 class FileService:
@@ -156,11 +172,104 @@ class FileService:
             raise NotFound(detail="File not found")
         return record
 
+    @staticmethod
+    async def _require_consent(
+        db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+        user: User | None,
+        uploader: Uploader,
+    ) -> Literal["form", "account"]:
+        """Raise 428 unless the current Terms were accepted; say how.
+
+        Accepting on the form also records it on the account, so signed-in users
+        are asked only once per Terms version.
+        """
+        if uploader.terms_version == TERMS_VERSION:
+            if user is not None and user.terms_version != TERMS_VERSION:
+                await db.users.update_one(
+                    {"_id": ObjectId(user.id)},
+                    {
+                        "$set": {
+                            "terms_version": TERMS_VERSION,
+                            "terms_accepted_at": datetime.now(UTC),
+                            "terms_accepted_ip": uploader.ip,
+                        }
+                    },
+                )
+            return "form"
+        if user is not None and user.terms_version == TERMS_VERSION:
+            return "account"
+        raise PreconditionRequired(detail=_CONSENT_REQUIRED)
+
+    @staticmethod
+    def _audit_doc(
+        *,
+        file_id: ObjectId,
+        short_id: str,
+        user: User | None,
+        event: Literal["upload", "replace"],
+        storage_key: str,
+        original_filename: str,
+        size_bytes: int,
+        uploader: Uploader,
+        accepted_via: Literal["form", "account"],
+        expires_at: datetime | None,
+    ) -> dict[str, Any]:
+        return {
+            "file_id": file_id,
+            "short_id": short_id,
+            "user_id": user.id if user else None,
+            "event": event,
+            "storage_key": storage_key,
+            "original_filename": original_filename,
+            "size_bytes": size_bytes,
+            "uploader_ip": uploader.ip,
+            "uploader_user_agent": uploader.user_agent,
+            "terms_version": TERMS_VERSION,
+            "terms_accepted_via": accepted_via,
+            "created_at": datetime.now(UTC),
+            "purge_at": _audit_purge_at(expires_at),
+        }
+
+    @staticmethod
+    async def _retire_audit(
+        db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+        file_id: ObjectId,
+        keep: ObjectId | None = None,
+    ) -> None:
+        """Start the retention clock on a file's upload records, now that the
+        content they describe is gone. Never extends one already due sooner."""
+        cutoff = datetime.now(UTC) + timedelta(days=AUDIT_RETENTION_DAYS)
+        query: dict[str, Any] = {
+            "file_id": file_id,
+            "$or": [{"purge_at": None}, {"purge_at": {"$gt": cutoff}}],
+        }
+        if keep is not None:
+            query["_id"] = {"$ne": keep}
+        await db.upload_audit.update_many(query, {"$set": {"purge_at": cutoff}})
+
+    async def _discard_upload(
+        self,
+        db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+        storage_key: str,
+        audit_id: ObjectId,
+    ) -> None:
+        """Undo an upload whose file record couldn't be written. Best effort:
+        the caller re-raises the original error either way."""
+        try:
+            await self._storage.delete(storage_key)
+        except Exception:
+            logger.warning("Failed to delete orphan %s from S3", storage_key)
+        try:
+            await db.upload_audit.delete_one({"_id": audit_id})
+        except Exception:
+            logger.warning("Failed to delete upload record %s", audit_id)
+
     async def upload(
         self,
         file: UploadFile,
         db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
         user: User | None,
+        uploader: Uploader,
         password: str | None = None,
     ) -> Link:
         if not file.filename:
@@ -179,26 +288,49 @@ class FileService:
         if size > max_size:
             raise FileTooLarge()
 
+        accepted_via = await self._require_consent(db, user, uploader)
+
         filename = _new_storage_key(extension)
         short_id = _uuid_to_base62(uuid_lib.uuid4())
         content_type, _ = self.safe_content_type(extension)
+        file_id = ObjectId()
+        now = datetime.now(UTC)
+        expires_at = now + timedelta(days=ttl_days) if ttl_days is not None else None
 
         await self._storage.upload(filename, file, content_type)
 
-        await db.files.insert_one(
-            {
-                "filename": filename,
-                "short_id": short_id,
-                "original_filename": file.filename,
-                "user_id": user.id if user else None,
-                "size_bytes": size,
-                "password_hash": crypt_password(password) if password else None,
-                "expires_at": datetime.now(UTC) + timedelta(days=ttl_days)
-                if ttl_days is not None
-                else None,
-                "uploaded_at": datetime.now(UTC),
-            }
+        # The upload record goes in first: a live file must never lack one.
+        audit = self._audit_doc(
+            file_id=file_id,
+            short_id=short_id,
+            user=user,
+            event="upload",
+            storage_key=filename,
+            original_filename=file.filename,
+            size_bytes=size,
+            uploader=uploader,
+            accepted_via=accepted_via,
+            expires_at=expires_at,
         )
+        audit_id = (await db.upload_audit.insert_one(audit)).inserted_id
+
+        try:
+            await db.files.insert_one(
+                {
+                    "_id": file_id,
+                    "filename": filename,
+                    "short_id": short_id,
+                    "original_filename": file.filename,
+                    "user_id": user.id if user else None,
+                    "size_bytes": size,
+                    "password_hash": crypt_password(password) if password else None,
+                    "expires_at": expires_at,
+                    "uploaded_at": now,
+                }
+            )
+        except Exception:
+            await self._discard_upload(db, filename, audit_id)
+            raise
 
         return Link(value=f"{settings.DOMAIN}/view/{short_id}")
 
@@ -272,6 +404,7 @@ class FileService:
         file: UploadFile,
         db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
         user: User,
+        uploader: Uploader,
     ) -> FileInfo:
         record = await self._owned(short_id, db, user)
 
@@ -291,6 +424,8 @@ class FileService:
         if size > max_size:
             raise FileTooLarge()
 
+        accepted_via = await self._require_consent(db, user, uploader)
+
         # Always a new key: until the record is updated, the link keeps serving
         # the old content, whole, whatever fails on the way.
         old_key = record["filename"]
@@ -298,6 +433,21 @@ class FileService:
         content_type, _ = self.safe_content_type(new_extension)
 
         await self._storage.upload(new_key, file, content_type)
+
+        # Recorded before the swap, so the new content is never live unrecorded.
+        audit = self._audit_doc(
+            file_id=record["_id"],
+            short_id=short_id,
+            user=user,
+            event="replace",
+            storage_key=new_key,
+            original_filename=file.filename,
+            size_bytes=size,
+            uploader=uploader,
+            accepted_via=accepted_via,
+            expires_at=record.get("expires_at"),
+        )
+        audit_id = (await db.upload_audit.insert_one(audit)).inserted_id
 
         updated_fields = {
             "filename": new_key,
@@ -307,16 +457,14 @@ class FileService:
         }
 
         try:
-            await db.files.update_one(
-                {"_id": record["_id"]}, {"$set": updated_fields}
-            )
+            await db.files.update_one({"_id": record["_id"]}, {"$set": updated_fields})
         except Exception:
             # The record still points at old_key; don't orphan the new object.
-            try:
-                await self._storage.delete(new_key)
-            except Exception:
-                logger.warning("Failed to delete orphan %s from S3", new_key)
+            await self._discard_upload(db, new_key, audit_id)
             raise
+
+        # The old content is gone now; its records start their retention clock.
+        await self._retire_audit(db, record["_id"], keep=audit_id)
 
         try:
             await self._storage.delete(old_key)
@@ -372,3 +520,5 @@ class FileService:
             {"_id": record["_id"]},
             {"$set": {"is_active": False, "deactivated_at": datetime.now(UTC)}},
         )
+
+        await self._retire_audit(db, record["_id"])

@@ -7,7 +7,14 @@ import { uploadFile } from '../services/api';
 const auth = vi.hoisted(() => ({ user: null }));
 
 vi.mock('../context/AuthContext', () => ({ useAuth: () => auth }));
-vi.mock('../services/api', () => ({ uploadFile: vi.fn() }));
+// Signed-in users are already on the current terms version, so no checkbox for them.
+vi.mock('../services/api', async () => {
+  const { TERMS_VERSION } = await import('../data/legal');
+  return {
+    uploadFile: vi.fn(),
+    getMe: vi.fn(async () => new Response(JSON.stringify({ terms_version: TERMS_VERSION }))),
+  };
+});
 
 const MB = 1024 * 1024;
 
@@ -17,13 +24,21 @@ function fileOfSize(bytes) {
   return file;
 }
 
+// Anonymous visitors must tick the terms checkbox before Upload is enabled.
+function acceptTermsIfAsked() {
+  const box = screen.queryByRole('checkbox');
+  if (box && !box.checked) fireEvent.click(box);
+}
+
 function selectAndUpload(file) {
   const { container } = render(<MemoryRouter><FileUploader /></MemoryRouter>);
   fireEvent.change(container.querySelector('#fileInput'), { target: { files: [file] } });
+  acceptTermsIfAsked();
   fireEvent.click(screen.getAllByRole('button', { name: 'Upload' })[0]);
 }
 
 beforeEach(() => {
+  localStorage.clear();
   uploadFile.mockReset();
   uploadFile.mockImplementation(async () => new Response(JSON.stringify({ value: 'http://x/view/abc' })));
 });
@@ -85,6 +100,7 @@ describe('FileUploader file types', () => {
     const file = new File(['MZ'], 'setup.exe', { type: 'application/octet-stream' });
 
     fireEvent.drop(zone, { dataTransfer: { files: [file], types: ['Files'] } });
+    acceptTermsIfAsked();
     fireEvent.click(screen.getAllByRole('button', { name: 'Upload' })[0]);
 
     expect(await screen.findByText(UNSUPPORTED)).toBeInTheDocument();

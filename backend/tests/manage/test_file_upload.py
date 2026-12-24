@@ -9,7 +9,10 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from tests.manage.conftest import AuthedClient
 
+from src.core.legal import TERMS_VERSION
 from src.core.settings import settings
+
+TERMS = {"terms_version": TERMS_VERSION}
 
 
 async def test_anonymous_upload_succeeds_and_returns_view_link(
@@ -18,6 +21,7 @@ async def test_anonymous_upload_succeeds_and_returns_view_link(
     response = await client.post(
         "/api/file/upload/",
         files={"file": ("sample.txt", b"hello world", "text/plain")},
+        data=TERMS,
     )
 
     assert response.status_code == 200, response.text
@@ -31,6 +35,7 @@ async def test_upload_disallowed_extension_returns_400(client: AsyncClient) -> N
     response = await client.post(
         "/api/file/upload/",
         files={"file": ("malware.exe", b"binary", "application/octet-stream")},
+        data=TERMS,
     )
 
     assert response.status_code == 400
@@ -44,6 +49,7 @@ async def test_upload_oversized_returns_413(
     response = await client.post(
         "/api/file/upload/",
         files={"file": ("big.txt", b"too many bytes", "text/plain")},
+        data=TERMS,
     )
 
     assert response.status_code == 413
@@ -55,7 +61,7 @@ async def test_upload_with_password_while_anonymous_returns_401(
     response = await client.post(
         "/api/file/upload/",
         files={"file": ("secret.txt", b"content", "text/plain")},
-        data={"password": "abcd1234"},
+        data={**TERMS, "password": "abcd1234"},
     )
 
     assert response.status_code == 401
@@ -67,15 +73,13 @@ async def test_authenticated_upload_with_password_sets_has_password(
     upload_response = await client_a.client.post(
         "/api/file/upload/",
         files={"file": ("secret.txt", b"content", "text/plain")},
-        data={"password": "abcd1234"},
+        data={**TERMS, "password": "abcd1234"},
     )
     assert upload_response.status_code == 200, upload_response.text
     short_id = upload_response.json()["value"].rsplit("/", 1)[-1]
 
     list_response = await client_a.client.get("/api/file/my/")
-    item = next(
-        i for i in list_response.json()["items"] if i["short_id"] == short_id
-    )
+    item = next(i for i in list_response.json()["items"] if i["short_id"] == short_id)
     assert item["has_password"] is True
 
 
@@ -85,6 +89,7 @@ async def test_retrieve_returns_bytes_content_type_and_disposition(
     upload_response = await client.post(
         "/api/file/upload/",
         files={"file": ("sample.txt", b"hello world", "text/plain")},
+        data=TERMS,
     )
     short_id = upload_response.json()["value"].rsplit("/", 1)[-1]
 
@@ -94,8 +99,7 @@ async def test_retrieve_returns_bytes_content_type_and_disposition(
     assert response.content == b"hello world"
     assert response.headers["content-type"].startswith("text/plain")
     assert (
-        response.headers["content-disposition"]
-        == "inline; filename*=UTF-8''sample.txt"
+        response.headers["content-disposition"] == "inline; filename*=UTF-8''sample.txt"
     )
 
 
@@ -140,7 +144,9 @@ async def test_upload_rejects_unsupported_names_with_message(
     client: AsyncClient, name: str
 ) -> None:
     response = await client.post(
-        "/api/file/upload/", files={"file": (name, b"data", "application/octet-stream")}
+        "/api/file/upload/",
+        files={"file": (name, b"data", "application/octet-stream")},
+        data=TERMS,
     )
 
     assert response.status_code == 400
@@ -152,7 +158,9 @@ async def test_upload_accepts_names_by_last_extension_case_insensitive(
     client: AsyncClient, name: str
 ) -> None:
     response = await client.post(
-        "/api/file/upload/", files={"file": (name, b"data", "application/octet-stream")}
+        "/api/file/upload/",
+        files={"file": (name, b"data", "application/octet-stream")},
+        data=TERMS,
     )
 
     assert response.status_code == 200, response.text
