@@ -98,10 +98,10 @@ async def test_png_and_pdf_keep_their_type_with_security_headers(
 async def test_unknown_extension_fallback_is_octet_stream_attachment(
     client: httpx.AsyncClient, db: FakeDB, storage: type[FakeStorage]
 ) -> None:
-    await db.files.insert_one({"filename": "abc.svg"})
-    storage.objects["abc.svg"] = (b"<svg onload=alert(1)/>", "image/svg+xml")
+    await db.files.insert_one({"filename": "abc.exe"})
+    storage.objects["abc.exe"] = (b"<svg onload=alert(1)/>", "application/x-msdownload")
 
-    resp = await client.get("/api/file/abc.svg/")
+    resp = await client.get("/api/file/abc.exe/")
 
     assert resp.status_code == 200
     assert resp.headers["content-type"] == "application/octet-stream"
@@ -153,9 +153,105 @@ TEXT = "text/plain; charset=utf-8"
         ("HTML", (TEXT, False)),
         (".PNG", ("image/png", False)),
         (".html", (TEXT, False)),
-        ("svg", ("application/octet-stream", True)),
+        ("svg", (TEXT, False)),
+        ("exe", ("application/octet-stream", True)),
         ("", ("application/octet-stream", True)),
     ],
 )
 def test_safe_content_type_mapping(ext: str, expected: tuple[str, bool]) -> None:
     assert FileService.safe_content_type(ext) == expected
+
+
+# --------------------------------------------------------------------------
+# KAN-73: widened allowlist
+# --------------------------------------------------------------------------
+
+OCTET = "application/octet-stream"
+
+EXPECTED_INLINE_MEDIA = {
+    "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+    "gif": "image/gif", "webp": "image/webp", "avif": "image/avif",
+    "bmp": "image/bmp", "ico": "image/x-icon",
+    "mp4": "video/mp4", "m4v": "video/mp4", "webm": "video/webm",
+    "ogg": "video/ogg", "mov": "video/quicktime",
+    "mp3": "audio/mpeg", "m4a": "audio/mp4", "aac": "audio/aac",
+    "wav": "audio/wav", "flac": "audio/flac", "oga": "audio/ogg",
+    "opus": "audio/ogg",
+    "pdf": "application/pdf",
+}  # fmt: skip
+EXPECTED_TEXT = {
+    "txt", "log", "csv", "tsv", "json", "xml", "html", "htm", "md", "markdown",
+    "yaml", "yml", "toml", "ini", "conf", "sql", "srt", "vtt", "css", "svg",
+    "c", "h", "cpp", "hpp", "cs", "java", "go", "rs", "kt", "swift",
+}  # fmt: skip
+EXPECTED_ATTACHMENT = {
+    "heic", "heif", "tif", "tiff", "mkv", "avi", "wmv", "3gp", "docx", "xlsx",
+    "pptx", "odt", "ods", "odp", "epub", "zip", "7z", "rar", "tar", "gz", "tgz",
+    "bz2", "xz",
+}  # fmt: skip
+EXPECTED_ALLOWED = set(EXPECTED_INLINE_MEDIA) | EXPECTED_TEXT | EXPECTED_ATTACHMENT
+
+
+def _expected(ext: str) -> tuple[str, bool]:
+    if ext in EXPECTED_INLINE_MEDIA:
+        return EXPECTED_INLINE_MEDIA[ext], False
+    if ext in EXPECTED_TEXT:
+        return TEXT, False
+    return OCTET, True
+
+
+def test_allowlist_is_pinned_to_the_literal_list() -> None:
+    # Keep in sync with ALLOWED_EXTENSIONS in frontend/src/utils/fileTypes.test.js.
+    assert dict(FileService.INLINE_MEDIA) == EXPECTED_INLINE_MEDIA
+    assert set(FileService.TEXT) == EXPECTED_TEXT
+    assert set(FileService.ATTACHMENT) == EXPECTED_ATTACHMENT
+    assert set(FileService.ALLOWED) == EXPECTED_ALLOWED
+    assert len(EXPECTED_ALLOWED) == 21 + 30 + 23
+
+
+def test_allowlist_tables_do_not_overlap() -> None:
+    assert not set(FileService.INLINE_MEDIA) & FileService.TEXT
+    assert not set(FileService.INLINE_MEDIA) & FileService.ATTACHMENT
+    assert not FileService.TEXT & FileService.ATTACHMENT
+
+
+@pytest.mark.parametrize("ext", sorted(EXPECTED_ALLOWED))
+def test_safe_content_type_for_every_allowed_extension(ext: str) -> None:
+    assert FileService.safe_content_type(ext) == _expected(ext)
+    assert FileService.safe_content_type(ext.upper()) == _expected(ext)
+    assert FileService.safe_content_type(f".{ext}") == _expected(ext)
+
+
+@pytest.mark.parametrize("ext", ["exe", "docm", "rtf", "py", "bogus", "mp3x"])
+def test_safe_content_type_unknown_is_octet_stream_attachment(ext: str) -> None:
+    assert FileService.safe_content_type(ext) == (OCTET, True)
+
+
+@pytest.mark.parametrize(
+    ("name", "body", "content_type", "attachment"),
+    [
+        ("song.mp3", b"ID3", "audio/mpeg", False),
+        ("pic.svg", b"<svg onload=alert(1)/>", TEXT, False),
+        ("doc.docx", b"PK\x03\x04", OCTET, True),
+        ("pack.zip", b"PK\x03\x04", OCTET, True),
+        ("readme.md", b"# hi", TEXT, False),
+    ],
+)
+async def test_new_types_are_served_with_safe_headers(
+    client: httpx.AsyncClient,
+    name: str,
+    body: bytes,
+    content_type: str,
+    attachment: bool,
+) -> None:
+    short_id = await _upload(client, name, body, "application/octet-stream")
+
+    resp = await client.get(f"/api/file/{short_id}/")
+
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == content_type
+    disposition = resp.headers["content-disposition"]
+    assert disposition.startswith("attachment" if attachment else "inline")
+    assert f"filename*=UTF-8''{name}" in disposition
+    _assert_hardened(resp)
+    assert resp.content == body

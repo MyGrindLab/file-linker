@@ -126,3 +126,33 @@ async def test_retrieve_not_yet_expired_link_still_serves(
     short_id = await upload_file(client)
     response = await client.get(f"/api/file/{short_id}/")
     assert response.status_code == 200
+
+
+REJECTED_NAMES = [
+    "a.exe", "a.msi", "a.bat", "a.cmd", "a.sh", "a.ps1", "a.js", "a.vbs",
+    "a.jar", "a.apk", "a.dmg", "a.docm", "a.xlsm", "a.pptm", "a.doc", "a.rtf",
+    "a.py", "a.iso", "report.pdf.exe", "pdf", ".json", "file.", ".env", "a.EXE",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("name", REJECTED_NAMES)
+async def test_upload_rejects_unsupported_names_with_message(
+    client: AsyncClient, name: str
+) -> None:
+    response = await client.post(
+        "/api/file/upload/", files={"file": (name, b"data", "application/octet-stream")}
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"] == "This file type isn't supported."
+
+
+@pytest.mark.parametrize("name", ["evil.exe.pdf", "PHOTO.JPG", "song.MP3", "a.b.docx"])
+async def test_upload_accepts_names_by_last_extension_case_insensitive(
+    client: AsyncClient, name: str
+) -> None:
+    response = await client.post(
+        "/api/file/upload/", files={"file": (name, b"data", "application/octet-stream")}
+    )
+
+    assert response.status_code == 200, response.text

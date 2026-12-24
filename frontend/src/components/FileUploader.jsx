@@ -3,6 +3,9 @@ import { Link } from 'react-router-dom';
 import styled from 'styled-components';
 import { useAuth } from '../context/AuthContext';
 import { uploadFile } from '../services/api';
+import { ACCEPT, isAllowedFile } from '../utils/fileTypes';
+
+const UNSUPPORTED_TYPE = "This file type isn't supported.";
 
 const ANON_RATE_LIMIT_KEY = 'anon_last_upload';
 const ANON_RATE_LIMIT_MS = 60 * 1000;
@@ -80,6 +83,12 @@ const FileUploader = () => {
   const doUpload = async (file, isPasteMethod = false) => {
     if (!file) return;
 
+    // Drag & drop and some pickers ignore `accept`, so check before any request.
+    if (!isAllowedFile(file.name)) {
+      setError(UNSUPPORTED_TYPE);
+      return;
+    }
+
     if (!user) {
       const wait = getAnonCooldownSeconds();
       if (wait > 0) {
@@ -149,6 +158,7 @@ const FileUploader = () => {
               ref={fileInputRef}
               type="file"
               id="fileInput"
+              accept={ACCEPT}
               onChange={handleFileChange}
               disabled={isUploading}
               style={{ display: 'none' }}
@@ -169,7 +179,7 @@ const FileUploader = () => {
                   </svg>
                 </UploadIcon>
                 <DropZoneText>Drag & drop or <BrowseSpan>browse</BrowseSpan></DropZoneText>
-                <DropZoneHint>Any file type supported</DropZoneHint>
+                <DropZoneHint>Images, video, audio, documents, text, code &amp; archives</DropZoneHint>
               </>
             )}
           </DropZone>

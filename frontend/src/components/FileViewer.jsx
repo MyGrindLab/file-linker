@@ -4,6 +4,8 @@ import styled, { createGlobalStyle } from 'styled-components';
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
+import { previewKind } from '../utils/fileTypes';
+import { fileExtension } from '../utils/format';
 
 const API = import.meta.env.VITE_API_BASE_URL;
 
@@ -20,21 +22,19 @@ function parseOriginalFilename(disposition) {
   return match ? match[1].trim() : null;
 }
 
-const VIDEO_MIMES = { mp4: 'video/mp4', webm: 'video/webm', ogg: 'video/ogg', mov: 'video/mp4' };
+const VIDEO_MIMES = {
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+  ogg: 'video/ogg',
+  // QuickTime is mostly H.264 in an MP4-compatible box; browsers that refuse
+  // video/quicktime will often play it when told video/mp4.
+  mov: 'video/mp4',
+};
 
 function videoMime(filename) {
-  const ext = (filename || '').split('.').pop().toLowerCase();
+  const ext = fileExtension(filename).toLowerCase();
   return VIDEO_MIMES[ext] || 'video/mp4';
-}
-
-function getFileType(filename) {
-  if (!filename) return 'unsupported';
-  const ext = filename.split('.').pop().toLowerCase();
-  if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext)) return 'image';
-  if (['mp4', 'webm', 'ogg', 'mov'].includes(ext)) return 'video';
-  if (ext === 'pdf') return 'pdf';
-  if (['html', 'txt', 'log', 'csv', 'json', 'xml'].includes(ext)) return 'text';
-  return 'unsupported';
 }
 
 
@@ -141,7 +141,6 @@ export default function FileViewer({ filename }) {
     const blob = await res.blob();
     const blobUrl = URL.createObjectURL(blob);
     const displayName = name || originalName || filename;
-    const ext = (displayName || '').split('.').pop().toLowerCase();
 
     setFileBlobUrl(previous => {
       if (previous) URL.revokeObjectURL(previous);
@@ -150,7 +149,7 @@ export default function FileViewer({ filename }) {
     setLocked(false);
     setError(null);
 
-    if (['html', 'txt', 'log', 'csv', 'json', 'xml'].includes(ext)) {
+    if (previewKind(displayName) === 'text') {
       setTextContent(await blob.text());
     } else {
       setTextContent(null);
@@ -198,7 +197,7 @@ export default function FileViewer({ filename }) {
     }
   };
 
-  const type = getFileType(originalName || filename);
+  const type = previewKind(originalName || filename);
   const useMobilePdfPreview = useMediaQuery('(max-width: 768px)');
   const isMobilePdf = type === 'pdf' && useMobilePdfPreview;
 
@@ -245,6 +244,11 @@ export default function FileViewer({ filename }) {
             <video controls autoPlay style={{ maxWidth: '100%', maxHeight: '100%' }}>
               <source src={fileBlobUrl} type={videoMime(originalName)} />
             </video>
+          )}
+          {type === 'audio' && (
+            <audio controls src={fileBlobUrl} style={{ width: '100%', maxWidth: '640px' }}>
+              <a href={fileBlobUrl} download={originalName}>Download audio</a>
+            </audio>
           )}
           {type === 'pdf' && (
             isMobilePdf ? (

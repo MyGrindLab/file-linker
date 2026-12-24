@@ -5,13 +5,16 @@ import FileUploader from '../components/FileUploader';
 import Navbar from '../components/Navbar';
 import Seo from '../components/Seo';
 import { useAuth } from '../context/AuthContext';
+import { FORMAT_GROUPS } from '../utils/fileTypes';
 
-const FORMAT_CATEGORIES = [
-  { label: 'Images', exts: ['JPG', 'PNG', 'GIF', 'WEBP'] },
-  { label: 'Videos', exts: ['MP4', 'WEBM', 'OGG', 'MOV'] },
-  { label: 'Documents', exts: ['PDF'] },
-  { label: 'Text', exts: ['HTML', 'TXT', 'LOG', 'CSV', 'JSON', 'XML'] },
-];
+const CHIP_EXT_LIMIT = 6;
+
+/** "JPG · PNG · … +4" — the chip expands on hover, so keep it short. */
+function chipExts(exts) {
+  const shown = exts.slice(0, CHIP_EXT_LIMIT).map((ext) => ext.toUpperCase()).join(' · ');
+  const rest = exts.length - CHIP_EXT_LIMIT;
+  return rest > 0 ? `${shown} +${rest}` : shown;
+}
 
 function HomePage() {
   const { user, refresh } = useAuth();
@@ -29,7 +32,7 @@ function HomePage() {
     <>
       <Seo
         title="Fast File Sharing With Preview And Expiring Links"
-        description="Upload files, get instant shareable links, preview images, video, PDF, and text online, and use automatic expiration for cleaner file delivery."
+        description="Upload files, get instant shareable links, preview images, video, audio, PDF, and text online, and use automatic expiration for cleaner file delivery."
         path="/"
         schema={{
           '@context': 'https://schema.org',
@@ -44,7 +47,7 @@ function HomePage() {
               name: 'FileLinker',
               applicationCategory: 'BusinessApplication',
               operatingSystem: 'Web',
-              description: 'File uploading and link sharing app with preview for images, video, PDF, and text files.',
+              description: 'File uploading and link sharing app with preview for images, video, audio, PDF, and text files.',
               offers: {
                 '@type': 'Offer',
                 price: '0',
@@ -60,17 +63,17 @@ function HomePage() {
           <Eyebrow>Fast file delivery</Eyebrow>
           <h1>Upload once. Share a clean link instantly.</h1>
           <Subtitle>
-            FileLinker helps you upload images, video, PDF, and text files, preview them online, and share expiring links without the friction of a full cloud drive.
+            FileLinker helps you upload images, video, audio, documents, and archives, preview them online, and share expiring links without the friction of a full cloud drive.
           </Subtitle>
           <HeroLinks>
             <Link to="/pricing">See pricing</Link>
             <Link to="/register">Get started free</Link>
           </HeroLinks>
           <FormatCategories>
-            {FORMAT_CATEGORIES.map(({ label, exts }) => (
-              <FormatChip key={label}>
+            {FORMAT_GROUPS.map(({ label, exts }) => (
+              <FormatChip key={label} title={exts.map((ext) => ext.toUpperCase()).join(', ')}>
                 <ChipLabel>{label}</ChipLabel>
-                <ChipExts>{exts.join(' · ')}</ChipExts>
+                <ChipExts>{chipExts(exts)}</ChipExts>
               </FormatChip>
             ))}
           </FormatCategories>
@@ -216,7 +219,7 @@ const FormatChip = styled.div`
     background: #f0faf0;
 
     ${ChipExts} {
-      max-width: 200px;
+      max-width: 280px;
       opacity: 1;
       margin-left: 6px;
     }

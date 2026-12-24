@@ -57,10 +57,45 @@ describe('FileUploader size limits', () => {
 
   it('shows the server error when the upload is refused', async () => {
     auth.user = { is_paid: false };
-    uploadFile.mockResolvedValue(new Response(JSON.stringify({ error: 'Invalid Format' }), { status: 400 }));
+    uploadFile.mockResolvedValue(new Response(JSON.stringify({ detail: "This file type isn't supported." }), { status: 400 }));
 
     selectAndUpload(fileOfSize(1));
 
-    expect(await screen.findByText('Invalid Format')).toBeInTheDocument();
+    expect(await screen.findByText("This file type isn't supported.")).toBeInTheDocument();
+  });
+});
+
+describe('FileUploader file types', () => {
+  const UNSUPPORTED = "This file type isn't supported.";
+
+  it('rejects a chosen .exe without calling the upload API', async () => {
+    auth.user = null;
+    const file = new File(['MZ'], 'setup.exe', { type: 'application/octet-stream' });
+
+    selectAndUpload(file);
+
+    expect(await screen.findByText(UNSUPPORTED)).toBeInTheDocument();
+    expect(uploadFile).not.toHaveBeenCalled();
+  });
+
+  it('rejects a dropped .exe without calling the upload API', async () => {
+    auth.user = null;
+    const { container } = render(<MemoryRouter><FileUploader /></MemoryRouter>);
+    const zone = container.querySelector('#fileInput').parentElement;
+    const file = new File(['MZ'], 'setup.exe', { type: 'application/octet-stream' });
+
+    fireEvent.drop(zone, { dataTransfer: { files: [file], types: ['Files'] } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Upload' })[0]);
+
+    expect(await screen.findByText(UNSUPPORTED)).toBeInTheDocument();
+    expect(uploadFile).not.toHaveBeenCalled();
+  });
+
+  it('uploads a newly allowed .docx', async () => {
+    auth.user = null;
+    selectAndUpload(new File(['PK'], 'report.docx'));
+
+    expect(await screen.findByRole('link', { name: 'http://x/view/abc' })).toBeInTheDocument();
+    expect(uploadFile).toHaveBeenCalledOnce();
   });
 });

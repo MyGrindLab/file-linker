@@ -50,26 +50,65 @@ def _new_storage_key(extension: str) -> str:
 
 
 class FileService:
-    IMAGES: list[str] = ["jpg", "jpeg", "png", "gif", "webp"]
-    VIDEOS: list[str] = ["mp4", "webm", "ogg", "mov"]
-    PDF: list[str] = ["pdf"]
-    TEXT: list[str] = ["html", "txt", "log", "csv", "json", "xml"]
+    # Upload allowlist. Only formats a browser renders without running script get
+    # their real MIME and are served inline. svg and html are plain text: the
+    # frontend previews through blob URLs, which take the app's origin, so live
+    # markup there could run as us. Executables, scripts, macro/legacy Office
+    # formats, rtf and disk images are left out on purpose.
+    # The frontend mirrors these lists in frontend/src/utils/fileTypes.js.
+    INLINE_MEDIA: dict[str, str] = {
+        "jpg": "image/jpeg",
+        "jpeg": "image/jpeg",
+        "png": "image/png",
+        "gif": "image/gif",
+        "webp": "image/webp",
+        "avif": "image/avif",
+        "bmp": "image/bmp",
+        "ico": "image/x-icon",
+        "mp4": "video/mp4",
+        "m4v": "video/mp4",
+        "webm": "video/webm",
+        "ogg": "video/ogg",
+        "mov": "video/quicktime",
+        "mp3": "audio/mpeg",
+        "m4a": "audio/mp4",
+        "aac": "audio/aac",
+        "wav": "audio/wav",
+        "flac": "audio/flac",
+        "oga": "audio/ogg",
+        "opus": "audio/ogg",
+        "pdf": "application/pdf",
+    }
+    TEXT: frozenset[str] = frozenset(
+        {
+            "txt", "log", "csv", "tsv", "json", "xml", "html", "htm", "md",
+            "markdown", "yaml", "yml", "toml", "ini", "conf", "sql", "srt", "vtt",
+            "css", "svg", "c", "h", "cpp", "hpp", "cs", "java", "go", "rs", "kt",
+            "swift",
+        }
+    )  # fmt: skip
+    ATTACHMENT: frozenset[str] = frozenset(
+        {
+            "heic", "heif", "tif", "tiff", "mkv", "avi", "wmv", "3gp", "docx",
+            "xlsx", "pptx", "odt", "ods", "odp", "epub", "zip", "7z", "rar", "tar",
+            "gz", "tgz", "bz2", "xz",
+        }
+    )  # fmt: skip
+    ALLOWED: frozenset[str] = frozenset(INLINE_MEDIA) | TEXT | ATTACHMENT
 
-    _SUBTYPE_OVERRIDES: dict[str, str] = {"jpg": "jpeg", "mov": "quicktime"}
     _TEXT_CONTENT_TYPE: str = "text/plain; charset=utf-8"
     _FALLBACK_CONTENT_TYPE: str = "application/octet-stream"
 
     @classmethod
     def safe_content_type(cls, extension: str) -> tuple[str, bool]:
-        """Map an extension to (content_type, as_attachment) via a fixed allowlist."""
+        """Map an extension to (content_type, as_attachment) via a fixed allowlist.
+
+        Unknown extensions (e.g. legacy stored keys) fall back to an
+        octet-stream attachment.
+        """
         ext = extension.lower().lstrip(".")
-        subtype = cls._SUBTYPE_OVERRIDES.get(ext, ext)
-        if ext in cls.IMAGES:
-            return f"image/{subtype}", False
-        if ext in cls.VIDEOS:
-            return f"video/{subtype}", False
-        if ext in cls.PDF:
-            return "application/pdf", False
+        if ext in cls.INLINE_MEDIA:
+            return cls.INLINE_MEDIA[ext], False
         if ext in cls.TEXT:
             return cls._TEXT_CONTENT_TYPE, False
         return cls._FALLBACK_CONTENT_TYPE, True
@@ -78,9 +117,16 @@ class FileService:
         self._storage = AsyncStorageClient()
 
     def _validate_extension(self, filename: str) -> str:
-        extension = filename.split(".")[-1].lower()
-        if extension not in self.IMAGES + self.VIDEOS + self.PDF + self.TEXT:
-            raise BadRequest(detail="Invalid Format")
+        """Return the lowercased last extension, or raise if it isn't allowed.
+
+        Rejects names without a dot, dotfiles (".env"), and a trailing dot.
+        """
+        parts = filename.rsplit(".", 1)
+        if len(parts) != 2 or not parts[0] or not parts[1]:
+            raise BadRequest(detail="This file type isn't supported.")
+        extension = parts[1].lower()
+        if extension not in self.ALLOWED:
+            raise BadRequest(detail="This file type isn't supported.")
         return extension
 
     def _tier_limits(self, user: User | None) -> tuple[int, int | None]:
