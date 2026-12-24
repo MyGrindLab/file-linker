@@ -7,7 +7,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 ## [Unreleased]
 
 ### Added
-- Upload audio, Office documents, archives, more image and video types, and text and code files; audio plays in the viewer, and executables and scripts are still refused (KAN-73)
+- Upload audio, Office documents, archives, more image and video types, and text and code files; audio plays in the viewer, and executables and scripts are still refused ([#50](https://github.com/MyGrindLab/file-linker/pull/50), KAN-73)
 - Downloads can be resumed and seeked (HTTP range requests) ([#43](https://github.com/MyGrindLab/file-linker/pull/43), KAN-51)
 - CI runs backend (ruff, pytest via uv) and frontend (Vitest, build) checks on every push to a pull request, Dependabot's included; first frontend tests
 - Kubernetes deployment on a 2-node cluster, reconciled from Git by Argo CD
