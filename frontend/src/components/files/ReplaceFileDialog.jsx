@@ -7,39 +7,16 @@ import { replaceFileContent } from '../../services/api';
 import { formatBytes } from '../../utils/format';
 import { readApiError } from '../../utils/apiError';
 import { emitToast } from '../../utils/toast';
-
-/**
- * Extensions the backend accepts, mirrored from
- * `FileService.IMAGES + VIDEOS + PDF + TEXT` (backend/app/src/domain/services/file.py).
- * Checking them here turns a round-trip 400 into an instant inline message; the
- * backend stays the authority.
- */
-const ALLOWED_EXTENSIONS = [
-  'jpg', 'jpeg', 'png', 'gif', 'webp',
-  'mp4', 'webm', 'ogg', 'mov',
-  'pdf',
-  'html', 'txt', 'log', 'csv', 'json', 'xml',
-];
-
-const ACCEPT = ALLOWED_EXTENSIONS.map((ext) => `.${ext}`).join(',');
+import { ACCEPT, isAllowedFile } from '../../utils/fileTypes';
 
 /** Mirrors REGISTERED_MAX_SIZE_BYTES / PAID_MAX_SIZE_BYTES in backend settings. */
 const MAX_MB = { free: 10, paid: 100 };
 const MB = 1024 * 1024;
 
-const UNSUPPORTED_TYPE = "That file type isn't supported.";
+const UNSUPPORTED_TYPE = "This file type isn't supported.";
 const FILE_GONE = 'This file no longer exists.';
 const RATE_LIMITED = 'Too many requests — wait a moment.';
 const GENERIC = 'Something went wrong. Please try again.';
-
-/** "report.final.PDF" -> "pdf"; no extension -> ''. */
-function extensionOf(filename) {
-  if (typeof filename !== 'string') return '';
-  const name = filename.trim().split(/[/\\]/).pop() || '';
-  const dot = name.lastIndexOf('.');
-  if (dot <= 0 || dot === name.length - 1) return '';
-  return name.slice(dot + 1).toLowerCase();
-}
 
 /**
  * Swap the bytes behind an existing short link.
@@ -92,7 +69,7 @@ export default function ReplaceFileDialog({ file, onClose, onReplaced, onMissing
   /** Client-side gate — extension + size, same rules the backend enforces. */
   const accept = useCallback((candidate) => {
     if (!candidate) return;
-    if (!ALLOWED_EXTENSIONS.includes(extensionOf(candidate.name))) {
+    if (!isAllowedFile(candidate.name)) {
       setSelected(null);
       setFailure({ message: UNSUPPORTED_TYPE });
       return;
@@ -275,7 +252,7 @@ export default function ReplaceFileDialog({ file, onClose, onReplaced, onMissing
       </DropZone>
 
       <Hint id={hintId}>
-        Images, video, PDF or text · up to {limitMb} MB
+        Images, video, audio, documents, text or archives · up to {limitMb} MB
       </Hint>
 
       <ErrorRegion id={errorId} role="alert">

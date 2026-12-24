@@ -513,3 +513,33 @@ async def test_no_token_returns_401(
     response = await _hit_route(client, route, short_id)
 
     assert response.status_code == 401
+
+
+async def test_replace_content_rejects_unsupported_type(
+    client_a: AuthedClient, upload_file: UploadFn
+) -> None:
+    short_id = await upload_file(client_a.client, filename="original.txt")
+
+    response = await client_a.client.put(
+        f"/api/file/{short_id}/content/",
+        files={"file": ("macro.docm", b"x", "application/octet-stream")},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"] == "This file type isn't supported."
+    listed = (await client_a.client.get("/api/file/my/")).json()["items"][0]
+    assert listed["original_filename"] == "original.txt"
+
+
+async def test_replace_content_accepts_newly_allowed_type(
+    client_a: AuthedClient, upload_file: UploadFn
+) -> None:
+    short_id = await upload_file(client_a.client, filename="original.txt")
+
+    response = await client_a.client.put(
+        f"/api/file/{short_id}/content/",
+        files={"file": ("report.docx", b"PK", "application/octet-stream")},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["original_filename"] == "report.docx"

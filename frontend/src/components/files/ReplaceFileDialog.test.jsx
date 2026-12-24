@@ -45,7 +45,26 @@ describe('ReplaceFileDialog', () => {
     // this path — a drop event bypasses that browser-side filtering.
     dropFile(new File(['MZ'], 'installer.exe', { type: 'application/octet-stream' }));
 
-    expect(screen.getByRole('alert')).toHaveTextContent("That file type isn't supported.");
+    expect(screen.getByRole('alert')).toHaveTextContent("This file type isn't supported.");
+    expect(replaceFileContent).not.toHaveBeenCalled();
+  });
+
+  it('accepts a .docx and enables the replace button', () => {
+    renderDialog(<ReplaceFileDialog file={FILE} onClose={vi.fn()} onReplaced={vi.fn()} />);
+
+    dropFile(new File(['PK'], 'report.docx'));
+
+    expect(screen.getByRole('alert')).toBeEmptyDOMElement();
+    expect(screen.getByRole('button', { name: /replace file/i })).toBeEnabled();
+  });
+
+  it('rejects a macro-enabled .docm before making any request', () => {
+    renderDialog(<ReplaceFileDialog file={FILE} onClose={vi.fn()} onReplaced={vi.fn()} />);
+
+    dropFile(new File(['PK'], 'macro.docm'));
+
+    expect(screen.getByRole('alert')).toHaveTextContent("This file type isn't supported.");
+    expect(screen.getByRole('button', { name: /replace file/i })).toBeDisabled();
     expect(replaceFileContent).not.toHaveBeenCalled();
   });
 

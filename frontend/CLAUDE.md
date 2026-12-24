@@ -46,7 +46,7 @@ src/
 ├── components/
 │   ├── Navbar.jsx            # Sticky top nav — auth state, upgrade link, My files, Settings
 │   ├── FileUploader.jsx      # Upload via file picker, drag & drop, or clipboard paste
-│   ├── FileViewer.jsx        # Render images, video, PDF, text from URL
+│   ├── FileViewer.jsx        # Render images, video, audio, PDF, text from URL
 │   ├── Modal.jsx             # Generic accessible dialog (portal, focus trap, Esc, aria-*)
 │   ├── Toast.jsx             # Transient messages, fed by utils/toast
 │   ├── Seo.jsx               # Imperative <head> tags (title, description, og:, canonical)
@@ -69,6 +69,7 @@ src/
 ├── utils/
 │   ├── apiError.js           # Response → always-safe message (FastAPI detail shapes)
 │   ├── format.js             # formatBytes, formatDate, expiryLabel, fileExtension
+│   ├── fileTypes.js          # Upload allowlist + preview kind (mirrors backend FileService)
 │   ├── staleChunks.js        # Reload once when a deploy removed a lazy page chunk
 │   └── toast.js              # subscribeToToasts / emitToast pub-sub
 ├── data/
