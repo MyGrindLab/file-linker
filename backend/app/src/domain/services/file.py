@@ -196,21 +196,29 @@ class FileService:
         uploader: Uploader,
     ) -> None:
         """Save a form acceptance on the account, so signed-in users are asked
-        only once per Terms version. Call only after the upload succeeded."""
+        only once per Terms version. Call only after the upload succeeded.
+
+        Best effort: the file is already live and its upload record holds the
+        acceptance, so a failure here must not turn a success into a 500 (the
+        retry would duplicate the file). The user is just asked again next time.
+        """
         if user is None or user.terms_version == TERMS_VERSION:
             return
         if uploader.terms_version != TERMS_VERSION:
             return
-        await db.users.update_one(
-            {"_id": ObjectId(user.id)},
-            {
-                "$set": {
-                    "terms_version": TERMS_VERSION,
-                    "terms_accepted_at": datetime.now(UTC),
-                    "terms_accepted_ip": uploader.ip,
-                }
-            },
-        )
+        try:
+            await db.users.update_one(
+                {"_id": ObjectId(user.id)},
+                {
+                    "$set": {
+                        "terms_version": TERMS_VERSION,
+                        "terms_accepted_at": datetime.now(UTC),
+                        "terms_accepted_ip": uploader.ip,
+                    }
+                },
+            )
+        except Exception:
+            logger.warning("Failed to record Terms acceptance for user %s", user.id)
 
     @staticmethod
     def _audit_doc(
@@ -480,10 +488,10 @@ class FileService:
             await self._discard_upload(db, new_key, audit_id)
             raise
 
-        await self._record_consent(db, user, uploader)
-
         # The old content is gone now; its records start their retention clock.
         await self._retire_audit(db, record["_id"], keep=audit_id)
+
+        await self._record_consent(db, user, uploader)
 
         try:
             await self._storage.delete(old_key)

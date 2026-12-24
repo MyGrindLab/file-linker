@@ -376,6 +376,70 @@ async def test_failed_audit_insert_on_replace_keeps_old_content(
     assert after["filename"] == record["filename"]
 
 
+def _db_with_broken_users(
+    db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+) -> Any:
+    """Every users.update_one fails; reads (auth) still work."""
+
+    class BrokenUsers:
+        async def update_one(self, *args: object, **kwargs: object) -> None:
+            raise _DbDown
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(db.users, name)
+
+    class DbProxy:
+        users = BrokenUsers()
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(db, name)
+
+    return DbProxy()
+
+
+async def test_failed_consent_save_does_not_fail_a_live_upload(
+    db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+    fake_storage: FakeStorageClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ac, user_id = await _user_without_terms(db)
+    app.dependency_overrides[get_db] = lambda: _db_with_broken_users(db)
+
+    async with ac:
+        response = await ac.post("/api/file/upload/", files=FILE, data=TERMS)
+
+    assert response.status_code == 200, response.text
+    assert await db.files.count_documents({}) == 1
+    audit = await db.upload_audit.find_one({})
+    assert audit["terms_accepted_via"] == "form"
+    assert "Failed to record Terms acceptance" in caplog.text
+    user = await db.users.find_one({"_id": ObjectId(user_id)})
+    assert "terms_version" not in user
+
+
+async def test_failed_consent_save_on_replace_still_caps_old_records(
+    db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+    fake_storage: FakeStorageClient,
+) -> None:
+    ac, _ = await _user_without_terms(db, version="2020-01-01", is_paid=True)
+    async with ac:
+        uploaded = await ac.post("/api/file/upload/", files=FILE, data=TERMS)
+        short_id = uploaded.json()["value"].rsplit("/", 1)[-1]
+        # Stale again, so the replace has a form acceptance to save.
+        await db.users.update_many({}, {"$set": {"terms_version": "2020-01-01"}})
+        app.dependency_overrides[get_db] = lambda: _db_with_broken_users(db)
+
+        response = await ac.put(
+            f"/api/file/{short_id}/content/",
+            files={"file": ("b.txt", b"new", "text/plain")},
+            data=TERMS,
+        )
+
+    assert response.status_code == 200, response.text
+    old = await db.upload_audit.find_one({"event": "upload"})
+    assert _near(old["purge_at"], datetime.now(UTC) + NINETY_DAYS)
+
+
 # --- indexes -----------------------------------------------------------------
 
 
