@@ -19,11 +19,11 @@ cp minio/.env.example minio/.env   # fill in credentials
 make startd_minio                   # start on ports 9000 (API) + 9001 (console)
 ```
 
-After starting, run the setup script inside the MinIO container to create the user, the private bucket, and the policy. Run it again on an
+After starting, run the setup script from the repo root to create the user, the private bucket, and the policy. Run it again on an
 existing setup to turn off the anonymous access older versions granted:
 
 ```bash
-docker exec -it minio bash /minio/setup.sh
+make setup-storage
 ```
 
 MinIO console: `http://localhost:9001`
