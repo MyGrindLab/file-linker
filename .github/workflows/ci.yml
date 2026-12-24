@@ -44,3 +44,14 @@ jobs:
         run: make lint-frontend
       - name: Test
         run: make test-frontend
+
+  # Cross-component consistency checks (part of `make check`).
+  consistency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Terms version matches across backend and frontend
+        run: make check-terms-version

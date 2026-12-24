@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from src.domain.schemas.email import Email
 
@@ -9,6 +9,8 @@ class User(BaseModel):
     id: str
     email: str
     is_paid: bool
+    # The Terms version the account accepted; None if it never did.
+    terms_version: str | None = None
 
 
 class UserProfile(BaseModel):
@@ -17,11 +19,15 @@ class UserProfile(BaseModel):
     is_paid: bool
     oauth_provider: str | None
     created_at: datetime
+    terms_version: str | None
+    terms_accepted_at: datetime | None
 
 
 class UserCreate(BaseModel):
     email: Email
     password: str
+    # Must be the current TERMS_VERSION; checked by AuthService.register.
+    terms_version: str | None = Field(default=None, max_length=32)
 
     @field_validator("password")
     @classmethod

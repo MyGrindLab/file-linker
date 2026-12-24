@@ -73,7 +73,12 @@ def get_optional_user(limit: int, interval: int) -> Callable:
         if doc is None:
             raise Unauthorized()
 
-        return User(id=str(doc["_id"]), email=doc["email"], is_paid=doc["is_paid"])
+        return User(
+            id=str(doc["_id"]),
+            email=doc["email"],
+            is_paid=doc["is_paid"],
+            terms_version=doc.get("terms_version"),
+        )
 
     return _get_optional_user
 

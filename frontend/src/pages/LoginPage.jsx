@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import Seo from '../components/Seo';
+import { TermsNotice } from '../components/TermsCheckbox';
 import { useAuth } from '../context/AuthContext';
 import { loginUser, googleOAuthUrl, githubOAuthUrl } from '../services/api';
 
@@ -52,6 +53,9 @@ export default function LoginPage() {
             GitHub
           </OAuthBtn>
         </OAuthRow>
+        <OAuthNotice>
+          <TermsNotice prefix="By continuing with Google or GitHub" />
+        </OAuthNotice>
 
         <Divider><span>or</span></Divider>
 
@@ -164,6 +168,11 @@ const OAuthBtn = styled.a`
   text-decoration: none;
   transition: background 0.15s, border-color 0.15s;
   &:hover { background: #f5f5f5; border-color: #ccc; }
+`;
+
+const OAuthNotice = styled.div`
+  margin-top: 10px;
+  text-align: center;
 `;
 
 const Divider = styled.div`

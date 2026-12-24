@@ -12,6 +12,7 @@ if _prom_dir := os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
 
 import httpx
 import pytest
+from bson import ObjectId
 from fastapi import FastAPI
 
 from tests.storage_fakes import stored_file
@@ -24,12 +25,19 @@ from src.domain.dataclasses.file import StoredFile
 from src.infrastructure.database.mongo import get_db
 
 
+class _Inserted:
+    def __init__(self, inserted_id: Any) -> None:
+        self.inserted_id = inserted_id
+
+
 class FakeFiles:
     def __init__(self) -> None:
         self.docs: list[dict[str, Any]] = []
 
-    async def insert_one(self, doc: dict[str, Any]) -> None:
-        self.docs.append(dict(doc))
+    async def insert_one(self, doc: dict[str, Any]) -> _Inserted:
+        doc = {"_id": ObjectId(), **doc}
+        self.docs.append(doc)
+        return _Inserted(doc["_id"])
 
     async def find_one(self, query: dict[str, Any]) -> dict[str, Any] | None:
         for doc in self.docs:
@@ -41,6 +49,7 @@ class FakeFiles:
 class FakeDB:
     def __init__(self) -> None:
         self.files = FakeFiles()
+        self.upload_audit = FakeFiles()
 
 
 class FakeStorage:

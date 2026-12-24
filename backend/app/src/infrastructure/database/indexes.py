@@ -38,6 +38,14 @@ async def ensure_indexes(db: AsyncIOMotorDatabase) -> None:  # type: ignore[type
     await db.files.create_index("short_id", unique=True, sparse=True)
     await db.files.create_index([("user_id", 1), ("uploaded_at", -1)])
 
+    # Mongo's TTL monitor removes a record once purge_at passes; null (a
+    # permanent file still online) is never removed.
+    await db.upload_audit.create_index("purge_at", expireAfterSeconds=0)
+    await db.upload_audit.create_index("short_id")
+    await db.upload_audit.create_index("file_id")  # FileService._retire_audit
+
+    await db.reports.create_index("short_id")
+
     await _normalize_stored_emails(db)
     try:
         await db.users.create_index("email", unique=True)

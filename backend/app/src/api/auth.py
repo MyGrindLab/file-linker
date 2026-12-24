@@ -49,9 +49,7 @@ def _redirect_to_provider(url: str, params: dict[str, str]) -> RedirectResponse:
 async def _check_state(
     state: str = "", oauth_state: str | None = Cookie(default=None)
 ) -> None:
-    if not oauth_state or not hmac.compare_digest(
-        state.encode(), oauth_state.encode()
-    ):
+    if not oauth_state or not hmac.compare_digest(state.encode(), oauth_state.encode()):
         raise BadRequest(detail="Sign-in expired or was not started here. Try again.")
 
 
@@ -77,10 +75,17 @@ def _finish_oauth(user: User) -> RedirectResponse:
 async def register(
     body: UserCreate,
     bg: BackgroundTasks,
+    request: Request,
     db: AsyncIOMotorDatabase = Depends(get_db),  # type: ignore[type-arg]
 ) -> dict[str, str]:
     service = AuthService(db)
-    await service.register(body.email, body.password, bg)
+    await service.register(
+        body.email,
+        body.password,
+        bg,
+        terms_version=body.terms_version,
+        client_ip=client_ip(request),
+    )
     return {"detail": "Verification code sent to your email"}
 
 

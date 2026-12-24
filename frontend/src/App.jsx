@@ -2,6 +2,7 @@ import React, { lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import Toast from './components/Toast';
+import SiteFooter from './components/SiteFooter';
 import HomePage from './pages/HomePage';
 import './styles.css';
 
@@ -14,6 +15,8 @@ const AuthCallbackPage = lazy(() => import('./pages/AuthCallbackPage'));
 const UpgradePage = lazy(() => import('./pages/UpgradePage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const FilesPage = lazy(() => import('./pages/FilesPage'));
+const TermsPage = lazy(() => import('./pages/TermsPage'));
+const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
 
 function App() {
   return (
@@ -31,7 +34,11 @@ function App() {
             <Route path="/pricing" element={<UpgradePage />} />
             <Route path="/files" element={<FilesPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/terms" element={<TermsPage />} />
+            <Route path="/privacy" element={<PrivacyPage />} />
           </Routes>
+          {/* Inside Suspense so it doesn't flash at the top while a page chunk loads. */}
+          <SiteFooter />
         </Suspense>
       </Router>
     </AuthProvider>

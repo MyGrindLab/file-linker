@@ -5,7 +5,8 @@ from fastapi import BackgroundTasks
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo.errors import DuplicateKeyError
 
-from src.core.exceptions import BadRequest, Unauthorized
+from src.core.exceptions import BadRequest, PreconditionRequired, Unauthorized
+from src.core.legal import TERMS_VERSION
 from src.core.rate_limit import Attempts
 from src.domain.schemas.email import EmailCheck, normalize_email
 from src.domain.schemas.user import User
@@ -21,11 +22,25 @@ class AuthService:
     def __init__(self, db: AsyncIOMotorDatabase) -> None:  # type: ignore[type-arg]
         self._db = db
 
-    async def register(self, email: str, password: str, bg: BackgroundTasks) -> None:
+    async def register(
+        self,
+        email: str,
+        password: str,
+        bg: BackgroundTasks,
+        *,
+        terms_version: str | None,
+        client_ip: str | None = None,
+    ) -> None:
+        if terms_version != TERMS_VERSION:
+            raise PreconditionRequired(
+                detail="Please accept the Terms of Service to create an account."
+            )
+
         existing = await self._db.users.find_one({"email": email})
         if existing is not None:
             raise BadRequest(detail="Email already registered")
 
+        now = datetime.now(UTC)
         doc = {
             "email": email,
             "password": crypt_password(password),
@@ -34,7 +49,10 @@ class AuthService:
             "is_paid": False,
             "is_verified": False,
             "stripe_customer_id": None,
-            "created_at": datetime.now(UTC),
+            "created_at": now,
+            "terms_version": terms_version,
+            "terms_accepted_at": now,
+            "terms_accepted_ip": client_ip,
         }
         try:
             await self._db.users.insert_one(doc)

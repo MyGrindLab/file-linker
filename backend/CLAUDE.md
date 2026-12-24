@@ -12,6 +12,20 @@ Clean architecture with 4 layers:
 
 **File upload flow:** POST `/file/upload/` → optional auth → body capped by `BodyLimitMiddleware` before it is spooled → validate extension + plan size limit → upload to S3 (8 MB parts) under a random key → store metadata in MongoDB (with TTL) → return shareable link
 
+**Terms of Service:** `TERMS_VERSION` (and `AUDIT_RETENTION_DAYS`) live in `app/src/core/legal.py`
+and must equal `frontend/src/data/legal.js` (`make check-terms-version`). Upload and replace need
+form field `terms_version == TERMS_VERSION`, or a signed-in account already on it; otherwise 428
+(checked before anything is written to storage). Accepting on the form records it on the account.
+Register needs `terms_version` in the body (428 otherwise). Bump the version when the Terms change.
+
+**Upload records (`upload_audit`):** every upload/replace writes one, before the file record goes
+live, with uploader IP + user agent. `purge_at` = `expires_at` + 90 days; for permanent (Pro)
+files it is null until delete/replace sets it to now + 90 days. A TTL index removes them.
+Uploader IP/UA and `terms_accepted_ip` must never appear in any response.
+
+**Abuse reports:** `POST /file/{short_id}/report/` works for expired, deleted and password-protected
+files (looked up in `files`, then `upload_audit`) and reveals nothing about the file.
+
 **File retrieval flow:** GET `/file/{short_id}/` → checks (active, not expired, password) → stream from S3 in 64 KB chunks. A single `Range` is passed through to S3 and answered with 206.
 
 **Storage is private:** files are only reachable through the API. The storage key is random and can't be derived from `short_id`. "No such file" is a 404; storage being down is a 503.
@@ -106,6 +120,8 @@ linked by email only when the provider says the email is verified.
 | `app/src/api/file.py` | Upload, list/manage own files, and download (`GET /file/{short_id}/`) |
 | `app/src/api/auth.py` | Register, login, Google/GitHub OAuth |
 | `app/src/api/payment.py` | Stripe checkout (`POST /payment/checkout/`) and webhook |
+| `app/src/core/legal.py` | `TERMS_VERSION`, audit retention, user-agent helper |
+| `app/src/domain/services/report.py` | Abuse reports |
 | `app/src/core/security.py` | JWT encode/decode, `get_optional_user` / `get_current_user` deps |
 | `app/src/core/body_limit.py` | Rejects oversized request bodies before they reach disk |
 | `app/src/core/rate_limit.py` | Request rate limits and wrong-password/code lockouts (Redis) |
@@ -120,7 +136,8 @@ linked by email only when the provider says the email is verified.
 
 ### `users`
 ```
-{ _id, email, password, oauth_provider, oauth_id, is_paid, stripe_customer_id, created_at }
+{ _id, email, password, oauth_provider, oauth_id, is_paid, stripe_customer_id, created_at,
+  terms_version, terms_accepted_at, terms_accepted_ip }   # terms_* absent = never accepted
 ```
 
 ### `files`
@@ -132,16 +149,34 @@ linked by email only when the provider says the email is verified.
 }
 ```
 
+### `upload_audit`
+```
+{
+  _id, file_id, short_id, user_id, event ("upload"|"replace"), storage_key,
+  original_filename, size_bytes, uploader_ip, uploader_user_agent,
+  terms_version, terms_accepted_via ("form"|"account"), created_at, purge_at
+}
+```
+Indexes: TTL on `purge_at` (expireAfterSeconds=0; nulls kept), `short_id`, `file_id`.
+
+### `reports`
+```
+{ _id, short_id, file_id, reason, details, reporter_email, reporter_ip,
+  reporter_user_agent, created_at, status ("open") }
+```
+Index: `short_id`. No TTL yet.
+
 ## API Endpoints
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/file/upload/` | Optional | Upload file (tier limits apply) |
+| POST | `/file/upload/` | Optional | Upload file (tier limits apply; Terms consent or 428) |
 | GET | `/file/my/` | Required | List the current user's files (paginated) |
 | PUT | `/file/{short_id}/content/` | Required | Replace a file's content (keeps `short_id`) |
 | PUT | `/file/{short_id}/password/` | Required | Set/update the file's password |
 | DELETE | `/file/{short_id}/password/` | Required | Remove the file's password |
 | DELETE | `/file/{short_id}/` | Required | Soft-delete a file (deactivate + remove from storage) |
+| POST | `/file/{short_id}/report/` | None | Report a file (5 per 10 min per IP) → 202 |
 | GET | `/file/{short_id}/` | None | Download file |
 | POST | `/auth/register/` | None | Email/password registration |
 | POST | `/auth/verify-email/` | None | Confirm the emailed code → JWT |

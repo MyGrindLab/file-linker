@@ -8,6 +8,8 @@ import { formatBytes } from '../../utils/format';
 import { readApiError } from '../../utils/apiError';
 import { emitToast } from '../../utils/toast';
 import { ACCEPT, isAllowedFile } from '../../utils/fileTypes';
+import useTermsAcceptance from '../../hooks/useTermsAcceptance';
+import TermsCheckbox from '../TermsCheckbox';
 
 /** Mirrors REGISTERED_MAX_SIZE_BYTES / PAID_MAX_SIZE_BYTES in backend settings. */
 const MAX_MB = { free: 10, paid: 100 };
@@ -48,6 +50,9 @@ export default function ReplaceFileDialog({ file, onClose, onReplaced, onMissing
   const [failure, setFailure] = useState(
     /** @type {{message: string, upgrade?: boolean}|null} */(null)
   );
+
+  // New content is a new upload: same terms rule as the uploader.
+  const terms = useTermsAcceptance(user);
 
   const dropZoneRef = useRef(/** @type {HTMLDivElement|null} */(null));
   const inputRef = useRef(/** @type {HTMLInputElement|null} */(null));
@@ -115,14 +120,14 @@ export default function ReplaceFileDialog({ file, onClose, onReplaced, onMissing
   }, [accept, busy]);
 
   const handleSubmit = useCallback(async () => {
-    if (!selected || busy || !shortId) return;
+    if (!selected || busy || !shortId || !terms.canSubmit) return;
 
     setBusy(true);
     setFailure(null);
 
     let res;
     try {
-      res = await replaceFileContent(shortId, selected);
+      res = await replaceFileContent(shortId, selected, terms.termsVersion);
     } catch {
       setBusy(false);
       setFailure({ message: GENERIC });
@@ -140,6 +145,7 @@ export default function ReplaceFileDialog({ file, onClose, onReplaced, onMissing
       } catch {
         body = null;
       }
+      terms.markAccepted();
       onReplaced?.(shortId, body);
       emitToast('File contents replaced.', 'success');
       onClose?.();
@@ -157,13 +163,17 @@ export default function ReplaceFileDialog({ file, onClose, onReplaced, onMissing
     if (res.status === 400) next = { message: UNSUPPORTED_TYPE };
     else if (res.status === 413) next = tooLarge();
     else if (res.status === 422) next = { message: await readApiError(res, GENERIC) };
+    else if (res.status === 428) {
+      terms.markRequired();
+      next = { message: await readApiError(res, 'Please accept the Terms of Service to upload.') };
+    }
     else if (res.status === 429) next = { message: RATE_LIMITED };
     else next = { message: GENERIC };
 
     // Selection and dialog survive: the user can retry without re-picking.
     setBusy(false);
     setFailure(next);
-  }, [busy, onClose, onMissing, onReplaced, selected, shortId, tooLarge]);
+  }, [busy, onClose, onMissing, onReplaced, selected, shortId, terms, tooLarge]);
 
   return (
     <Modal
@@ -176,7 +186,7 @@ export default function ReplaceFileDialog({ file, onClose, onReplaced, onMissing
       footer={(
         <>
           <GhostBtn type="button" onClick={onClose} disabled={busy}>Cancel</GhostBtn>
-          <SaveBtn type="button" onClick={handleSubmit} disabled={busy || !selected}>
+          <SaveBtn type="button" onClick={handleSubmit} disabled={busy || !selected || !terms.canSubmit}>
             {busy ? 'Replacing…' : 'Replace file'}
           </SaveBtn>
         </>
@@ -254,6 +264,12 @@ export default function ReplaceFileDialog({ file, onClose, onReplaced, onMissing
       <Hint id={hintId}>
         Images, video, audio, documents, text or archives · up to {limitMb} MB
       </Hint>
+
+      {terms.showCheckbox && (
+        <TermsRow>
+          <TermsCheckbox checked={terms.checked} onChange={terms.setChecked} disabled={busy} />
+        </TermsRow>
+      )}
 
       <ErrorRegion id={errorId} role="alert">
         {failure && (
@@ -372,6 +388,10 @@ const ErrorRegion = styled.p`
   line-height: 1.5;
 
   &:empty { margin: 0; }
+`;
+
+const TermsRow = styled.div`
+  margin: 14px 0 0;
 `;
 
 const UpgradeLink = styled(Link)`

@@ -11,12 +11,14 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from tests.auth.conftest import PASSWORD
 
 from src.core.exceptions import BadRequest
+from src.core.legal import TERMS_VERSION
 from src.core.settings import settings
 from src.domain.services.auth import AuthService
 from src.infrastructure.database.indexes import ensure_indexes
 
 EMAIL = "user@example.com"
 SignUp = Callable[[str], Awaitable[str]]
+SIGN_UP = {"password": PASSWORD, "terms_version": TERMS_VERSION}
 
 
 async def _post(client: AsyncClient, path: str, **body: object) -> int:
@@ -26,7 +28,7 @@ async def _post(client: AsyncClient, path: str, **body: object) -> int:
 async def test_register_verify_login(
     client: AsyncClient, sent_codes: list[int]
 ) -> None:
-    assert await _post(client, "register", email=EMAIL, password=PASSWORD) == 202
+    assert await _post(client, "register", email=EMAIL, **SIGN_UP) == 202
     assert await _post(client, "login", email=EMAIL, password=PASSWORD) == 401
 
     code = sent_codes[-1]
@@ -39,7 +41,7 @@ async def test_code_lifetime_comes_from_settings(
 ) -> None:
     monkeypatch.setattr(settings, "EMAIL_VERIFY_TTL_SECONDS", 1234)
 
-    await _post(client, "register", email=EMAIL, password=PASSWORD)
+    await _post(client, "register", email=EMAIL, **SIGN_UP)
 
     assert 1200 <= await redis.ttl(f"check:{EMAIL}") <= 1234
 
@@ -47,7 +49,7 @@ async def test_code_lifetime_comes_from_settings(
 async def test_expired_code_can_be_replaced(
     client: AsyncClient, redis: FakeAsyncRedis, sent_codes: list[int]
 ) -> None:
-    await _post(client, "register", email=EMAIL, password=PASSWORD)
+    await _post(client, "register", email=EMAIL, **SIGN_UP)
     await redis.delete(f"check:{EMAIL}")  # what expiry does
     first = sent_codes[-1]
     assert await _post(client, "verify-email", email=EMAIL, code=first) == 400
@@ -79,7 +81,7 @@ async def test_case_variant_is_the_same_account(
 ) -> None:
     await sign_up("User@Example.com")
 
-    assert await _post(client, "register", email=EMAIL, password=PASSWORD) == 400
+    assert await _post(client, "register", email=EMAIL, **SIGN_UP) == 400
     shouted = " USER@example.com"
     assert await _post(client, "login", email=shouted, password=PASSWORD) == 200
 
@@ -97,8 +99,18 @@ async def test_concurrent_registrations_create_one_account(
     with monkeypatch.context() as patch:
         patch.setattr(type(db.users), "find_one", find_nothing)
         results = await asyncio.gather(
-            service.register(EMAIL, PASSWORD, _NoTasks()),  # type: ignore[arg-type]
-            service.register(EMAIL, PASSWORD, _NoTasks()),  # type: ignore[arg-type]
+            service.register(
+                EMAIL,
+                PASSWORD,
+                _NoTasks(),  # type: ignore[arg-type]
+                terms_version=TERMS_VERSION,
+            ),
+            service.register(
+                EMAIL,
+                PASSWORD,
+                _NoTasks(),  # type: ignore[arg-type]
+                terms_version=TERMS_VERSION,
+            ),
             return_exceptions=True,
         )
 
