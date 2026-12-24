@@ -313,6 +313,69 @@ async def test_failed_file_insert_discards_storage_object_and_audit(
     assert await db.upload_audit.count_documents({}) == 0
 
 
+class _DbDown(Exception):
+    pass
+
+
+class _BrokenAudit:
+    async def insert_one(self, *args: object, **kwargs: object) -> None:
+        raise _DbDown
+
+
+def _db_with_broken_audit(
+    db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+) -> Any:
+    class DbProxy:
+        upload_audit = _BrokenAudit()
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(db, name)
+
+    return DbProxy()
+
+
+async def test_failed_audit_insert_on_upload_discards_storage_object(
+    db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+    fake_storage: FakeStorageClient,
+) -> None:
+    ac, user_id = await _user_without_terms(db)
+    app.dependency_overrides[get_db] = lambda: _db_with_broken_audit(db)
+
+    async with ac:
+        with pytest.raises(_DbDown):
+            await ac.post("/api/file/upload/", files=FILE, data=TERMS)
+
+    assert fake_storage.objects == {}
+    assert await db.files.count_documents({}) == 0
+    # The upload failed, so the account was not marked as having accepted.
+    user = await db.users.find_one({"_id": ObjectId(user_id)})
+    assert "terms_version" not in user
+
+
+async def test_failed_audit_insert_on_replace_keeps_old_content(
+    client_a: AuthedClient,
+    upload_file: Callable[..., Awaitable[str]],
+    db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+    fake_storage: FakeStorageClient,
+) -> None:
+    short_id = await upload_file(client_a.client)
+    record = await db.files.find_one({"short_id": short_id})
+    objects_before = dict(fake_storage.objects)
+    app.dependency_overrides[get_db] = lambda: _db_with_broken_audit(db)
+
+    with pytest.raises(_DbDown):
+        await client_a.client.put(
+            f"/api/file/{short_id}/content/",
+            files={"file": ("b.txt", b"new", "text/plain")},
+            data=TERMS,
+        )
+
+    # The new object is removed and the link still serves the old content.
+    assert fake_storage.objects == objects_before
+    after = await db.files.find_one({"short_id": short_id})
+    assert after["filename"] == record["filename"]
+
+
 # --- indexes -----------------------------------------------------------------
 
 

@@ -180,25 +180,37 @@ class FileService:
     ) -> Literal["form", "account"]:
         """Raise 428 unless the current Terms were accepted; say how.
 
-        Accepting on the form also records it on the account, so signed-in users
-        are asked only once per Terms version.
+        Writes nothing: `_record_consent` saves a form acceptance on the account
+        once the upload has succeeded.
         """
         if uploader.terms_version == TERMS_VERSION:
-            if user is not None and user.terms_version != TERMS_VERSION:
-                await db.users.update_one(
-                    {"_id": ObjectId(user.id)},
-                    {
-                        "$set": {
-                            "terms_version": TERMS_VERSION,
-                            "terms_accepted_at": datetime.now(UTC),
-                            "terms_accepted_ip": uploader.ip,
-                        }
-                    },
-                )
             return "form"
         if user is not None and user.terms_version == TERMS_VERSION:
             return "account"
         raise PreconditionRequired(detail=_CONSENT_REQUIRED)
+
+    @staticmethod
+    async def _record_consent(
+        db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+        user: User | None,
+        uploader: Uploader,
+    ) -> None:
+        """Save a form acceptance on the account, so signed-in users are asked
+        only once per Terms version. Call only after the upload succeeded."""
+        if user is None or user.terms_version == TERMS_VERSION:
+            return
+        if uploader.terms_version != TERMS_VERSION:
+            return
+        await db.users.update_one(
+            {"_id": ObjectId(user.id)},
+            {
+                "$set": {
+                    "terms_version": TERMS_VERSION,
+                    "terms_accepted_at": datetime.now(UTC),
+                    "terms_accepted_ip": uploader.ip,
+                }
+            },
+        )
 
     @staticmethod
     def _audit_doc(
@@ -253,8 +265,9 @@ class FileService:
         storage_key: str,
         audit_id: ObjectId,
     ) -> None:
-        """Undo an upload whose file record couldn't be written. Best effort:
-        the caller re-raises the original error either way."""
+        """Undo an upload whose records couldn't be written: the stored object
+        and, if it got that far, its upload record. Best effort: the caller
+        re-raises the original error either way."""
         try:
             await self._storage.delete(storage_key)
         except Exception:
@@ -300,6 +313,7 @@ class FileService:
         await self._storage.upload(filename, file, content_type)
 
         # The upload record goes in first: a live file must never lack one.
+        audit_id = ObjectId()
         audit = self._audit_doc(
             file_id=file_id,
             short_id=short_id,
@@ -312,9 +326,10 @@ class FileService:
             accepted_via=accepted_via,
             expires_at=expires_at,
         )
-        audit_id = (await db.upload_audit.insert_one(audit)).inserted_id
 
+        # Anything failing from here on would orphan the stored object.
         try:
+            await db.upload_audit.insert_one({"_id": audit_id, **audit})
             await db.files.insert_one(
                 {
                     "_id": file_id,
@@ -331,6 +346,8 @@ class FileService:
         except Exception:
             await self._discard_upload(db, filename, audit_id)
             raise
+
+        await self._record_consent(db, user, uploader)
 
         return Link(value=f"{settings.DOMAIN}/view/{short_id}")
 
@@ -435,6 +452,7 @@ class FileService:
         await self._storage.upload(new_key, file, content_type)
 
         # Recorded before the swap, so the new content is never live unrecorded.
+        audit_id = ObjectId()
         audit = self._audit_doc(
             file_id=record["_id"],
             short_id=short_id,
@@ -447,8 +465,6 @@ class FileService:
             accepted_via=accepted_via,
             expires_at=record.get("expires_at"),
         )
-        audit_id = (await db.upload_audit.insert_one(audit)).inserted_id
-
         updated_fields = {
             "filename": new_key,
             "original_filename": file.filename,
@@ -457,11 +473,14 @@ class FileService:
         }
 
         try:
+            await db.upload_audit.insert_one({"_id": audit_id, **audit})
             await db.files.update_one({"_id": record["_id"]}, {"$set": updated_fields})
         except Exception:
             # The record still points at old_key; don't orphan the new object.
             await self._discard_upload(db, new_key, audit_id)
             raise
+
+        await self._record_consent(db, user, uploader)
 
         # The old content is gone now; its records start their retention clock.
         await self._retire_audit(db, record["_id"], keep=audit_id)
